@@ -1,0 +1,95 @@
+import axios from 'axios';
+import { io } from 'socket.io-client';
+
+// Vacío = mismo origen (en producción Caddy enruta /api y /socket.io al backend)
+const API_URL = import.meta.env.VITE_API_URL || '';
+const TENANT_SLUG = import.meta.env.VITE_TENANT_SLUG || 'demo';
+
+const api = axios.create({ baseURL: API_URL, timeout: 30000 });
+
+api.interceptors.request.use(cfg => {
+  const token = localStorage.getItem('bsched_token');
+  if (token) cfg.headers.Authorization = `Bearer ${token}`;
+  return cfg;
+});
+
+// 401 con sesión vencida → limpiar y recargar. En el login mismo NO (se muestra el error).
+api.interceptors.response.use(
+  r => r,
+  err => {
+    if (err.response?.status === 401 && !err.config?.url?.includes('/auth/login')) {
+      localStorage.removeItem('bsched_token');
+      sessionStorage.removeItem('bsched_auth');
+      window.location.reload();
+    }
+    return Promise.reject(err?.response?.data || err);
+  }
+);
+
+// ── Socket.io (autenticado con el JWT) ──
+let _socket = null;
+export const connectSocket = () => {
+  if (_socket) return _socket;
+  _socket = io(API_URL || undefined, {
+    auth: cb => cb({ token: localStorage.getItem('bsched_token') }),
+    reconnectionAttempts: Infinity,
+    reconnectionDelayMax: 10000,
+  });
+  return _socket;
+};
+export const getSocket = () => _socket;
+export const disconnectSocket = () => { _socket?.disconnect(); _socket = null; };
+
+export const authAPI = {
+  login: async (dni, password) => {
+    const { data } = await api.post('/api/auth/login', { dni, password, tenantSlug: TENANT_SLUG });
+    localStorage.setItem('bsched_token', data.token);
+    return data; // { token, user, todaySchedule }
+  },
+  me: async () => (await api.get('/api/auth/me')).data,
+  logout: () => {
+    localStorage.removeItem('bsched_token');
+    sessionStorage.removeItem('bsched_auth');
+    disconnectSocket();
+  },
+};
+
+export const usersAPI = {
+  list: async () => (await api.get('/api/users')).data,
+  create: async user => (await api.post('/api/users', user)).data,
+  update: async (id, updates) => (await api.put(`/api/users/${id}`, updates)).data,
+  remove: async id => (await api.delete(`/api/users/${id}`)).data,
+  bulk: async advisors => (await api.post('/api/users/bulk', { advisors })).data,
+};
+
+export const sessionsAPI = {
+  create: async (actualStart, actualEnd, plannedStart, plannedEnd) =>
+    (await api.post('/api/sessions', { actualStart, actualEnd, plannedStart, plannedEnd })).data,
+  me: async () => (await api.get('/api/sessions/me')).data,
+  list: async () => (await api.get('/api/sessions')).data,
+  end: async sessionId => (await api.delete(`/api/sessions/${sessionId}`)).data,
+};
+
+export const breaksAPI = {
+  assign: async sessionId => (await api.post(`/api/breaks/assign/${sessionId}`)).data,
+  list: async () => (await api.get('/api/breaks')).data,
+};
+
+export const schedulesAPI = {
+  weeklyAll: async () => (await api.get('/api/schedules/weekly')).data,
+  weekly: async userId => (await api.get(`/api/schedules/weekly/${userId}`)).data,
+  weeklyBulk: async schedules => (await api.post('/api/schedules/weekly/bulk', { schedules })).data,
+  weeklyBulkByDni: async schedules => (await api.post('/api/schedules/weekly/bulk-by-dni', { schedules })).data,
+  required: async (dayName, campaignId) =>
+    (await api.get('/api/schedules/required', { params: { dayName, campaignId } })).data,
+  requiredBulk: async (required, campaignId) =>
+    (await api.post('/api/schedules/required/bulk', { required, campaignId })).data,
+};
+
+export const plannedAPI = {
+  list: async date => (await api.get('/api/planned', { params: { date } })).data,
+  generate: async date => (await api.post('/api/planned/generate', { date })).data,
+  adjust: async (id, breakStart, lunchMins) => (await api.put(`/api/planned/${id}`, { breakStart, lunchMins })).data,
+};
+
+export default api;

@@ -1,0 +1,74 @@
+// Job periódico: (1) cierra sesiones vencidas/olvidadas, (2) asigna breaks pendientes.
+const { query, withTx } = require('../db');
+const config = require('../config');
+const { todayISO, addDays, nowMins, t2m } = require('../lib/time');
+const { assignForSession, reassignPending, emitAssigned } = require('../lib/breakService');
+
+let running = false;
+
+// ¿Terminó ya el turno de esta sesión (con 30 min de gracia)?
+const isExpired = (s, today, nm) => {
+  const sm = t2m(s.actual_start);
+  const em = t2m(s.actual_end);
+  const overnight = em <= sm;
+  const dayAge = Math.round((Date.parse(today) - Date.parse(s.day_date)) / 86400000);
+  if (dayAge > 1) return true;
+  if (dayAge === 1) return !overnight || nm >= em + 30;
+  return !overnight && nm >= em + 30;
+};
+
+async function closeStale(io) {
+  const today = todayISO();
+  const nm = nowMins();
+  const { rows } = await query(
+    `SELECT id, tenant_id, day_date, actual_start, actual_end FROM sessions
+     WHERE active = true AND day_date <= $1`, [today]);
+  const stale = rows.filter(s => isExpired(s, today, nm));
+  if (!stale.length) return;
+  await query(`UPDATE sessions SET active=false, logout_time=NOW() WHERE id = ANY($1::uuid[])`, [stale.map(s => s.id)]);
+  const tenants = [...new Set(stale.map(s => s.tenant_id))];
+  for (const t of tenants) {
+    const changed = await withTx(c => reassignPending(c, t, today));
+    io?.to(t).emit('session:ended', { auto: true });
+    changed.forEach(ev => emitAssigned(io, t, ev));
+  }
+  console.log(`[job] ${stale.length} sesión(es) vencida(s) cerradas`);
+}
+
+async function assignPending(io) {
+  const today = todayISO();
+  const { rows } = await query(
+    `SELECT s.id, s.tenant_id FROM sessions s
+     LEFT JOIN breaks b ON b.session_id = s.id
+     WHERE s.active = true AND s.day_date >= $1 AND b.id IS NULL AND s.lunch_mins > 0
+       AND s.login_time <= NOW() - ($2 || ' minutes')::interval
+     ORDER BY s.login_time`, [addDays(today, -1), String(config.assignDelayMins)]);
+  for (const s of rows) {
+    try {
+      const out = await withTx(c => assignForSession(c, s.tenant_id, s.id, { force: false }));
+      if (out?.created) {
+        emitAssigned(io, s.tenant_id, {
+          sessionId: s.id, userId: out.row.user_id,
+          breakStart: out.row.break_start.slice(0, 5), breakEnd: out.row.break_end.slice(0, 5),
+          lunchMins: out.row.lunch_mins,
+        });
+      }
+    } catch (e) { console.error('[job] error asignando', s.id, e.message); }
+  }
+  if (rows.length) console.log(`[job] ${rows.length} break(s) revisados/asignados`);
+}
+
+const start = io => {
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try { await closeStale(io); await assignPending(io); }
+    catch (e) { console.error('[job] error:', e); }
+    finally { running = false; }
+  };
+  const h = setInterval(tick, 60_000);
+  setTimeout(tick, 5_000);
+  return () => clearInterval(h);
+};
+
+module.exports = { start, isExpired };

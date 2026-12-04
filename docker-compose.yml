@@ -1,0 +1,70 @@
+# Producción: PostgreSQL + API (Node) + Caddy (HTTPS automático, sirve el frontend y hace de proxy).
+# Todo open source. Uso:  cp .env.example .env  →  editar  →  docker compose up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-breakscheduler}
+      POSTGRES_USER: ${DB_USER:-bsched}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Definí DB_PASSWORD en .env}
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-bsched} -d ${DB_NAME:-breakscheduler}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-breakscheduler}
+      DB_USER: ${DB_USER:-bsched}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Definí JWT_SECRET en .env}
+      BCRYPT_COST: ${BCRYPT_COST:-10}
+      FRONTEND_URL: https://${SITE_ADDRESS}
+      BOOTSTRAP_TENANT_NAME: ${BOOTSTRAP_TENANT_NAME:-Demo}
+      BOOTSTRAP_TENANT_SLUG: ${BOOTSTRAP_TENANT_SLUG:-demo}
+      BOOTSTRAP_ADMIN_DNI: ${BOOTSTRAP_ADMIN_DNI:-admin}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Definí BOOTSTRAP_ADMIN_PASSWORD en .env}
+      DEFAULT_ADVISOR_PASSWORD: ${DEFAULT_ADVISOR_PASSWORD:-}
+      ASSIGN_DELAY_MINS: ${ASSIGN_DELAY_MINS:-30}
+    networks: [internal]
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        VITE_TENANT_SLUG: ${BOOTSTRAP_TENANT_SLUG:-demo}
+    restart: unless-stopped
+    depends_on: [api]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?Definí SITE_ADDRESS en .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [internal]
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:

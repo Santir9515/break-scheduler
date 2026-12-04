@@ -1,0 +1,26 @@
+# SITE_ADDRESS = dominio público (HTTPS automático con Let's Encrypt),
+# "localhost" para probar en tu PC, o ":80" para HTTP plano detrás de otro proxy.
+{$SITE_ADDRESS:localhost} {
+	encode zstd gzip
+
+	@backend path /api/* /socket.io/* /health
+	handle @backend {
+		reverse_proxy api:3001
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Strict-Transport-Security "max-age=31536000"
+	}
+	# El service worker y el index no deben quedar cacheados para que las actualizaciones lleguen
+	@shell path /sw.js /index.html /registerSW.js /manifest.webmanifest
+	header @shell Cache-Control "no-cache"
+}

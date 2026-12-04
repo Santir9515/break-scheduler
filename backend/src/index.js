@@ -1,0 +1,74 @@
+const express = require('express');
+const http = require('http');
+const { Server } = require('socket.io');
+const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const jwt = require('jsonwebtoken');
+const config = require('./config');
+const { pool } = require('./db');
+
+const app = express();
+app.set('trust proxy', 1); // detrás de Caddy
+const server = http.createServer(app);
+
+const corsOrigin = (origin, cb) => {
+  if (!origin || config.frontendUrls.includes(origin)) return cb(null, true);
+  cb(new Error('Origen no permitido por CORS'));
+};
+
+// ── Socket.io: autenticado con el mismo JWT; cada tenant en su sala ──
+const io = new Server(server, { cors: { origin: corsOrigin, methods: ['GET', 'POST'] } });
+io.use((socket, next) => {
+  try {
+    const u = jwt.verify(socket.handshake.auth?.token || '', config.jwtSecret);
+    socket.data.tenantId = u.tenantId;
+    next();
+  } catch { next(new Error('unauthorized')); }
+});
+io.on('connection', socket => socket.join(socket.data.tenantId));
+app.set('io', io);
+
+// ── Middleware ──
+app.use(helmet());
+app.use(cors({ origin: corsOrigin, credentials: true }));
+app.use(express.json({ limit: '5mb' }));
+
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Demasiados intentos. Probá de nuevo en unos minutos.' },
+});
+app.use('/api/auth/login', loginLimiter);
+app.use('/api', rateLimit({ windowMs: 60_000, limit: 600, standardHeaders: true, legacyHeaders: false }));
+
+// ── Rutas ──
+app.use('/api/auth', require('./routes/auth'));
+app.use('/api/users', require('./routes/users'));
+app.use('/api/sessions', require('./routes/sessions'));
+app.use('/api/breaks', require('./routes/breaks'));
+app.use('/api/schedules', require('./routes/schedules'));
+app.use('/api/planned', require('./routes/planned'));
+
+app.get('/health', async (req, res) => {
+  try { await pool.query('SELECT 1'); res.json({ ok: true, ts: new Date() }); }
+  catch { res.status(503).json({ ok: false }); }
+});
+
+app.use((req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
+app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+  console.error(err);
+  res.status(500).json({ error: 'Error interno del servidor' });
+});
+
+// ── Arranque ──
+if (require.main === module) {
+  server.listen(config.port, () => {
+    console.log(`Break Scheduler API en :${config.port} (${config.isProd ? 'production' : 'development'}, TZ ${config.tz})`);
+  });
+  const stopJob = require('./jobs/autoAssign').start(io);
+  const shutdown = () => { stopJob(); io.close(); server.close(() => pool.end().then(() => process.exit(0))); };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+}
+
+module.exports = { app, server };

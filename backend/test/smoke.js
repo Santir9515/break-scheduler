@@ -1,0 +1,122 @@
+// Prueba end-to-end contra una API levantada (BASE=http://localhost:3001 ADMIN_PWD=...)
+// Uso: BASE=http://localhost:3055 SLUG=demo ADMIN_PWD='...' node test/smoke.js
+const BASE = process.env.BASE || 'http://localhost:3001';
+const SLUG = process.env.SLUG || 'demo';
+const ADMIN_PWD = process.env.ADMIN_PWD;
+const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+let pass = 0, fail = 0;
+const ok = (c, m) => { c ? pass++ : (fail++, console.log('  ✗', m)); if (c) console.log('  ✓', m); };
+const call = async (method, path, token, body) => {
+  const r = await fetch(BASE + path, {
+    method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body ? JSON.stringify(body) : undefined });
+  let data = null; try { data = await r.json(); } catch {}
+  return { status: r.status, data };
+};
+const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Argentina/Buenos_Aires' }));
+
+(async () => {
+  console.log('Auth');
+  let r = await call('POST', '/api/auth/login', null, { dni: 'admin', password: 'mala', tenantSlug: SLUG });
+  ok(r.status === 401, 'login con clave incorrecta → 401');
+  r = await call('POST', '/api/auth/login', null, { dni: 'admin', password: ADMIN_PWD, tenantSlug: SLUG });
+  ok(r.status === 200 && r.data.token, 'login supervisor');
+  const sup = r.data.token;
+  ok(r.data.user.tenantId && r.data.user.role === 'supervisor', 'user trae tenantId y role');
+
+  console.log('Carga masiva');
+  const now = nowAR(); const today = DAYS[now.getDay()];
+  const adv = Array.from({ length: 6 }, (_, i) => ({ dni: `T${100 + i}`, name: `Asesor ${i}`, email: `a${i}@x.com`, supervisorName: 'Sup A' }));
+  adv.push({ dni: 'T100', name: 'Duplicado' }); // duplicado en el mismo lote
+  r = await call('POST', '/api/users/bulk', sup, { advisors: adv });
+  ok(r.status === 200 && r.data.created === 6, `bulk crea 6 (dedupe de legajo repetido): ${JSON.stringify(r.data)}`);
+
+  const schedules = [];
+  for (const a of adv.slice(0, 6)) for (const d of DAYS) schedules.push(
+    d === 'domingo' && a.dni === 'T105' ? { dni: a.dni, dayName: d, isOff: true } : { dni: a.dni, dayName: d, isOff: false, startTime: '09:00', endTime: '18:00' });
+  r = await call('POST', '/api/schedules/weekly/bulk-by-dni', sup, { schedules });
+  ok(r.status === 200 && r.data.count === 42, 'weekly bulk-by-dni 42 filas');
+  r = await call('POST', '/api/schedules/weekly/bulk-by-dni', sup, { schedules: [{ dni: 'T100', dayName: 'funday', isOff: false, startTime: '09:00', endTime: '18:00' }] });
+  ok(r.status === 400, 'día inválido rechazado');
+
+  const required = {};
+  for (const d of DAYS) { required[d] = {}; for (let i = 0; i < 48; i++) required[d][`${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`] = (i >= 18 && i < 36) ? 4 : 0; }
+  r = await call('POST', '/api/schedules/required/bulk', sup, { required });
+  ok(r.status === 200 && r.data.count === 336, 'required bulk 336');
+  r = await call('GET', '/api/schedules/required', sup);
+  ok(r.data[today]?.['10:00'] === 4, 'required GET agrupado por día');
+  r = await call('GET', '/api/schedules/weekly', sup);
+  ok(r.data.T100?.[today]?.start === '09:00' && r.data.T105?.domingo === 'OFF', 'weekly GET por legajo con OFF');
+
+  console.log('Permisos');
+  r = await call('POST', '/api/auth/login', null, { dni: 'T100', password: 'claro123', tenantSlug: SLUG });
+  ok(r.status === 200, 'login asesor con DEFAULT_ADVISOR_PASSWORD');
+  const a1 = r.data.token, a1id = r.data.user.id;
+  ok(r.data.todaySchedule?.start === '09:00' && r.data.user.startTime === '09:00', 'login devuelve jornada de hoy');
+  r = await call('GET', '/api/users', a1); ok(r.status === 403, 'asesor no lista usuarios');
+  r = await call('GET', '/api/schedules/weekly', a1); ok(r.status === 403, 'asesor no ve jornadas de todos');
+  r = await call('POST', '/api/schedules/required/bulk', a1, { required }); ok(r.status === 403, 'asesor no carga requerido');
+
+  console.log('Planificación día siguiente');
+  const tmr = new Date(now.getTime() + 864e5); const tdate = tmr.toISOString().slice(0, 10);
+  r = await call('POST', '/api/planned/generate', sup, { date: tdate });
+  const genTotal = r.data.total;
+  ok(r.status === 200 && genTotal >= 5, `generate planificó ${genTotal}`);
+  r = await call('GET', `/api/planned?date=${tdate}`, sup);
+  ok(r.data.breaks.length === genTotal && r.data.breaks[0].name, 'GET planned con nombre y horarios');
+  const pb = r.data.breaks[0];
+  r = await call('PUT', `/api/planned/${pb.id}`, sup, { breakStart: '13:30', lunchMins: 45 });
+  ok(r.status === 200 && r.data.break_end.startsWith('14:15'), 'ajuste manual recalcula fin');
+  r = await call('PUT', `/api/planned/${pb.id}`, sup, { breakStart: '25:99', lunchMins: 45 });
+  ok(r.status === 400, 'hora inválida rechazada');
+  r = await call('POST', '/api/planned/generate', sup, { date: tdate });
+  r = await call('GET', `/api/planned?date=${tdate}`, sup);
+  ok(r.data.breaks.length === genTotal, 'regenerar reemplaza (sin duplicar)');
+
+  console.log('Sesiones y breaks de hoy');
+  r = await call('POST', '/api/planned/generate', sup, { date: now.toISOString().slice(0, 10).replace(/.*/, () => { const p = nowAR(); return `${p.getFullYear()}-${String(p.getMonth() + 1).padStart(2, '0')}-${String(p.getDate()).padStart(2, '0')}`; }) });
+  ok(r.status === 200, 'planificado también para hoy');
+  r = await call('POST', '/api/sessions', a1, { actualStart: '09:00', actualEnd: '18:00', plannedStart: '09:00', plannedEnd: '18:00' });
+  ok(r.status === 201 && r.data.lunch_mins === 45, 'sesión con almuerzo 45 min');
+  const s1 = r.data.id;
+  r = await call('GET', '/api/sessions/me', a1);
+  ok(r.data?.break_start, 'jornada igual a la planificada → break planificado confirmado');
+  const planned1 = r.data.break_start;
+
+  r = await call('POST', '/api/auth/login', null, { dni: 'T101', password: 'claro123', tenantSlug: SLUG });
+  const a2 = r.data.token, a2id = r.data.user.id;
+  r = await call('POST', '/api/sessions', a2, { actualStart: '10:00', actualEnd: '19:00' });
+  ok(r.status === 201, 'sesión con horario distinto al plan');
+  const s2 = r.data.id;
+  r = await call('POST', '/api/sessions', a2, { actualStart: 'xx', actualEnd: '19:00' });
+  ok(r.status === 400, 'hora inválida en sesión → 400');
+  r = await call('POST', `/api/breaks/assign/${s1}`, a2); ok(r.status === 403, 'asesor no asigna break de otro');
+  r = await call('POST', `/api/breaks/assign/${s2}`, a2);
+  ok(r.status === 200 && r.data.break_start, 'asesor asigna su propio break');
+  const b2 = r.data.break_start;
+  r = await call('POST', `/api/breaks/assign/${s2}`, a2);
+  ok(r.data.break_start === b2 && r.data.reassigned === false, 'asignar de nuevo es idempotente (no pisa)');
+  await new Promise(r => setTimeout(r, 100));
+
+  r = await call('GET', '/api/sessions', sup);
+  ok(r.data.length === 2 && r.data[0].dni && r.data[0].break_start !== undefined, 'supervisor ve sesiones activas con datos de break');
+  r = await call('POST', `/api/breaks/assign/${s2}`, sup);
+  ok(r.status === 200 && r.data.reassigned === true, 'supervisor reasigna (force)');
+
+  console.log('Logout y reasignación');
+  r = await call('DELETE', `/api/sessions/${s2}`, a1); ok(r.status === 404, 'asesor no cierra sesión ajena');
+  r = await call('DELETE', `/api/sessions/${s2}`, a2); ok(r.status === 200, 'asesor cierra su propia sesión (antes daba 403)');
+  r = await call('GET', '/api/sessions/me', a2); ok(r.data === null, 'sesión cerrada ya no figura activa');
+  r = await call('GET', '/api/sessions', sup); ok(r.data.length === 1, 'queda 1 sesión activa');
+
+  console.log('Usuarios');
+  r = await call('POST', '/api/users', sup, { dni: 'T900', name: 'Nuevo', password: '123' }); ok(r.status === 400, 'contraseña corta rechazada');
+  r = await call('POST', '/api/users', sup, { dni: 'T900', name: 'Nuevo', password: 'secreta1' }); ok(r.status === 201, 'alta de asesor');
+  r = await call('POST', '/api/users', sup, { dni: 'T900', name: 'Nuevo', password: 'secreta1' }); ok(r.status === 409, 'legajo repetido → 409');
+  const supId = (await call('GET', '/api/auth/me', sup)).data.id;
+  r = await call('DELETE', `/api/users/${supId}`, sup); ok(r.status === 400, 'no se puede borrar a sí mismo');
+  r = await call('GET', '/api/users', sup); ok(r.data.every(u => u.supervisor !== undefined), 'users incluye alias supervisor');
+
+  console.log(`\n${pass} OK, ${fail} fallas`);
+  process.exit(fail ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

@@ -1,0 +1,78 @@
+# Break Scheduler
+
+Asignación automática de breaks (almuerzos) para call centers, optimizando el cumplimiento por intervalo de 30 minutos contra el requerido del cliente (VN Global × Claro).
+
+- **Requerido** = cantidad de asesores necesarios por intervalo. Nunca se baja del 100%.
+- Hasta **110%** el cliente lo paga; por encima se sugieren desconexiones (`activos − ceil(requerido × 1.1)`).
+- Almuerzo = 5 min por hora trabajada, con 90 min de margen al inicio y al final del turno.
+- Vista **supervisor** (dashboard, sesiones, asesores, breaks, alertas, análisis CMS) y vista **asesor** (su jornada y su break).
+
+## Stack (todo open source)
+
+| Capa | Tecnología |
+|---|---|
+| Frontend | React 18 + Vite + Recharts, instalable como app (PWA) |
+| Backend | Node 20, Express, Socket.io, `pg` |
+| Base de datos | PostgreSQL 16 |
+| Proxy / HTTPS | Caddy 2 (certificados Let's Encrypt automáticos) |
+| Contenedores | Docker Compose |
+
+```
+backend/    API, migraciones, job de asignación, pruebas
+frontend/   App React (Vite), PWA, Dockerfile + Caddyfile
+docs/       Revisión de código y guía de despliegue
+scripts/    backup.sh
+```
+
+## Probar en tu PC (desarrollo)
+
+Requisitos: Node 20+ y Docker (solo para PostgreSQL).
+
+```bash
+# 1) Base de datos
+docker run -d --name bsched-db -p 5432:5432 -e POSTGRES_DB=breakscheduler \
+  -e POSTGRES_USER=bsched -e POSTGRES_PASSWORD=dev postgres:16-alpine
+
+# 2) Backend
+cd backend && npm install
+cp .env.example .env     # DB_HOST=localhost, DB_PASSWORD=dev, NODE_ENV=development,
+                         # BOOTSTRAP_ADMIN_PASSWORD=<tu clave>, FRONTEND_URL=http://localhost:5173
+node scripts/migrate.js  # crea tablas y el primer supervisor
+npm run dev
+
+# 3) Frontend (otra terminal)
+cd frontend && npm install
+cp .env.example .env     # VITE_API_URL=http://localhost:3001  VITE_TENANT_SLUG=<BOOTSTRAP_TENANT_SLUG>
+npm run dev              # http://localhost:5173
+```
+
+## Producción
+
+Ver [`docs/DEPLOY.md`](docs/DEPLOY.md). Resumen:
+
+```bash
+cp .env.example .env     # completar (dominio, claves)
+docker compose up -d --build
+```
+
+## Pruebas
+
+Con la API levantada: `cd backend && BASE=http://localhost:3001 SLUG=<slug> ADMIN_PWD=<clave> npm test`
+(38 verificaciones: autenticación, permisos, carga masiva, planificación, sesiones, asignación idempotente, cierre y reasignación).
+
+## Cómo cargar datos
+
+1. **Requerido Claro** (Excel) — pestaña Configuración.
+2. **Jornadas** (Excel con una hoja por día: nombre, entrada, salida, legajo, contraseña, email, supervisor) — pestaña Asesores.
+3. Los asesores entran con su legajo, confirman la jornada y el sistema asigna el break a los 30 min (o lo confirma si ya estaba planificado para ese día).
+
+## Seguridad
+
+- Sin credenciales por defecto: el primer supervisor se crea desde `BOOTSTRAP_*` en `.env`.
+- JWT de 12 h, Socket.io autenticado, CORS restringido al dominio, rate limiting en login, `helmet`.
+- Todas las consultas filtran por organización (`tenant_id`).
+- `.env` nunca se sube al repositorio.
+
+## Licencia
+
+Software propietario. Todos los derechos reservados. Repositorio privado.
