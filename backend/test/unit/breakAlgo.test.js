@@ -76,3 +76,32 @@ test('pickBreak: turno nocturno, break después de medianoche', () => {
   // con requerido sólo antes de las 00:00 (y faltante), el mejor horario cae después de medianoche
   assert.ok(t2m(pickBreak('me', '22:00', '06:00', 40, [], req)) < t2m('06:00'));
 });
+
+// ── ¿El break ya empezó? (reasignación al cerrar una sesión) ──
+const { breakAlreadyStarted } = require('../../src/lib/breakService');
+const { t2m: m } = require('../../src/lib/time');
+const T = '2026-12-06', Y = '2026-12-05', TOM = '2026-12-07';
+
+test('breakAlreadyStarted: turno diurno de hoy', () => {
+  const s = { start: '09:00', breakStart: '13:00' };
+  assert.equal(breakAlreadyStarted(s, T, T, m('12:59')), false);
+  assert.equal(breakAlreadyStarted(s, T, T, m('13:00')), true);
+});
+
+test('breakAlreadyStarted: turno nocturno, break después de medianoche, visto antes de medianoche', () => {
+  // el caso que antes fallaba: a las 23:00 un break a la 01:30 parecía pasado
+  assert.equal(breakAlreadyStarted({ start: '22:00', breakStart: '01:30' }, T, T, m('23:00')), false);
+});
+
+test('breakAlreadyStarted: turno nocturno de ayer, visto después de medianoche', () => {
+  const s = { start: '22:00', breakStart: '00:30' };
+  // antes se trataba como futuro (la sesión no era "de hoy") y se podía reasignar un break ya tomado
+  assert.equal(breakAlreadyStarted(s, Y, T, m('02:00')), true);
+  assert.equal(breakAlreadyStarted(s, Y, T, m('00:10')), false);
+  assert.equal(breakAlreadyStarted({ start: '22:00', breakStart: '23:30' }, Y, T, m('00:10')), true);
+  assert.equal(breakAlreadyStarted({ start: '22:00', breakStart: '03:00' }, Y, T, m('02:59')), false);
+});
+
+test('breakAlreadyStarted: sesión de una fecha futura todavía no empezó', () => {
+  assert.equal(breakAlreadyStarted({ start: '09:00', breakStart: '09:30' }, TOM, T, m('23:00')), false);
+});

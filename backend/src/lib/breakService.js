@@ -69,16 +69,27 @@ const assignForSession = async (client, tenantId, sessionId, { force = false, re
   return { row, created: true, userId: me.userId };
 };
 
+// ¿El break ya empezó? Todo se mide en minutos desde las 00:00 del día de la sesión (dateISO):
+// un break anterior a la hora de entrada es del día siguiente (turno que cruza la medianoche), y
+// "ahora" suma 24 h por cada día que pasó desde dateISO. Así, en un turno de 22:00 a 06:00, a las 23:00
+// un break a la 01:30 todavía no empezó, y a las 02:00 del día siguiente uno a las 00:30 ya pasó.
+const breakAlreadyStarted = ({ start, breakStart }, dateISO, today, nm) => {
+  const days = Math.round((Date.parse(today) - Date.parse(dateISO)) / 86400000);
+  let bsm = t2m(breakStart);
+  if (bsm < t2m(start)) bsm += 1440;
+  return bsm <= nm + days * 1440;
+};
+
 // Reasigna los breaks que todavía no empezaron (se llama al terminar una sesión)
 const reassignPending = async (client, tenantId, dateISO = todayISO()) => {
   await lock(client, tenantId);
   const all = await activeSessionsOf(client, tenantId, dateISO);
-  const isToday = dateISO === todayISO();
+  const today = todayISO();
   const nm = nowMins();
   const changed = [];
   for (const s of all) {
     if (!s.breakStart) continue;                       // sin break: lo asigna el job
-    if (isToday && t2m(s.breakStart) <= nm) continue;  // ya empezó o pasó
+    if (breakAlreadyStarted(s, dateISO, today, nm)) continue; // ya empezó o pasó
     const reqMap = await requiredMap(client, tenantId, s.campaignId, dayNameOf(dateISO));
     const nb = pickBreak(s.userId, s.start, s.end, s.lunchMins, all, reqMap);
     if (nb && nb !== s.breakStart) {
@@ -167,5 +178,5 @@ const emitReassigned = (io, tenantId, alert) => alert && io?.to(supervisorsRoom(
 module.exports = {
   assignForSession, reassignPending, planDay, activeSessionsOf, requiredMap,
   breakEvent, emitAssigned, lock, advisoryLock,
-  supervisorsRoom, reassignmentAlert, emitReassigned,
+  supervisorsRoom, reassignmentAlert, emitReassigned, breakAlreadyStarted,
 };
