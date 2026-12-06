@@ -13,7 +13,7 @@ export const connectSocket = vi.fn(()=>fakeSocket);
 export const getSocket = vi.fn(()=>fakeSocket);
 export const disconnectSocket = vi.fn();
 
-export const authAPI = { login:vi.fn(), me:vi.fn(), logout:vi.fn() };
+export const authAPI = { login:vi.fn(), me:vi.fn(), changePassword:vi.fn(), logout:vi.fn() };
 export const usersAPI = { list:vi.fn(), create:vi.fn(), update:vi.fn(), remove:vi.fn(), bulk:vi.fn() };
 export const sessionsAPI = { create:vi.fn(), me:vi.fn(), list:vi.fn(), end:vi.fn() };
 export const breaksAPI = { assign:vi.fn() };

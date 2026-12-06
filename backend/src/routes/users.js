@@ -1,16 +1,12 @@
 const router = require('express').Router();
-const bcrypt = require('bcryptjs');
 const config = require('../config');
 const { query, withTx } = require('../db');
 const { authenticate, supervisorOnly } = require('../middleware/auth');
 const { handle } = require('../middleware/handle');
+const { MIN_PWD, SHORT_PWD, isShortPwd, hashPwd } = require('../lib/passwords');
 
 router.use(authenticate, supervisorOnly);
 
-const MIN_PWD = 6;
-const SHORT_PWD = `La contraseña debe tener al menos ${MIN_PWD} caracteres`;
-const isShortPwd = pwd => String(pwd).length < MIN_PWD;
-const hashPwd = pwd => bcrypt.hash(String(pwd), config.bcryptCost);
 const toApi = r => ({ ...r, supervisor: r.supervisor_name });
 
 router.get('/', handle(async (req, res) => {
@@ -23,16 +19,17 @@ router.get('/', handle(async (req, res) => {
   res.json(rows.map(toApi));
 }, 'Error al obtener usuarios'));
 
-// Alta de asesor (reactiva uno dado de baja con el mismo legajo)
+// Alta de asesor (reactiva uno dado de baja con el mismo legajo). Tiene que cambiar la contraseña al entrar.
 router.post('/', handle(async (req, res) => {
   const { dni, name, email, password, supervisorName, campaignId } = req.body || {};
   if (!dni || !name || !password) return res.status(400).json({ error: 'dni, name y password son requeridos' });
   if (isShortPwd(password)) return res.status(400).json({ error: SHORT_PWD });
   const { rows: [u] } = await query(
-    `INSERT INTO users (tenant_id, campaign_id, dni, name, email, password_hash, role, supervisor_name)
-     VALUES ($1,$2,$3,$4,$5,$6,'advisor',$7)
+    `INSERT INTO users (tenant_id, campaign_id, dni, name, email, password_hash, role, supervisor_name, must_change_password)
+     VALUES ($1,$2,$3,$4,$5,$6,'advisor',$7,true)
      ON CONFLICT (tenant_id, dni) DO UPDATE SET active=true, name=EXCLUDED.name,
-       email=EXCLUDED.email, password_hash=EXCLUDED.password_hash, supervisor_name=EXCLUDED.supervisor_name
+       email=EXCLUDED.email, password_hash=EXCLUDED.password_hash, supervisor_name=EXCLUDED.supervisor_name,
+       must_change_password=true
        WHERE users.active = false AND users.role='advisor'
      RETURNING id, dni, name, email, role, supervisor_name, campaign_id`,
     [req.user.tenantId, campaignId || req.user.campaignId, String(dni).trim(), String(name).trim(),
@@ -52,6 +49,7 @@ router.put('/:id', handle(async (req, res) => {
   if (password) {
     if (isShortPwd(password)) return res.status(400).json({ error: SHORT_PWD });
     add('password_hash', await hashPwd(password));
+    if (req.params.id !== req.user.id) add('must_change_password', true); // contraseña blanqueada por el supervisor
   }
   if (!sets.length) return res.status(400).json({ error: 'Nada que actualizar' });
   vals.push(req.params.id, req.user.tenantId);
@@ -75,6 +73,7 @@ router.delete('/:id', handle(async (req, res) => {
 }, 'Error al eliminar usuario'));
 
 // Carga masiva (Excel de jornadas). Contraseñas iguales se hashean una sola vez.
+// Los asesores nuevos tienen que cambiar la contraseña inicial; a los existentes no se les toca la contraseña.
 router.post('/bulk', handle(async (req, res) => {
   const { advisors } = req.body || {};
   if (!Array.isArray(advisors) || !advisors.length) return res.status(400).json({ error: 'advisors debe ser un array no vacío' });
@@ -96,8 +95,8 @@ router.post('/bulk', handle(async (req, res) => {
   const rows = [...byDni.values()];
 
   const out = await withTx(async c => (await c.query(
-    `INSERT INTO users (tenant_id, campaign_id, dni, name, email, password_hash, role, supervisor_name)
-     SELECT $1, $2, x.dni, x.name, x.email, x.hash, 'advisor', x.sup
+    `INSERT INTO users (tenant_id, campaign_id, dni, name, email, password_hash, role, supervisor_name, must_change_password)
+     SELECT $1, $2, x.dni, x.name, x.email, x.hash, 'advisor', x.sup, true
      FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::text[]) AS x(dni, name, email, hash, sup)
      ON CONFLICT (tenant_id, dni) DO UPDATE SET
        name = EXCLUDED.name,

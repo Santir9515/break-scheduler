@@ -2,20 +2,24 @@ import { useState, useEffect, useCallback } from "react";
 import { authAPI, sessionsAPI, connectSocket } from "./api";
 import ScheduleConfirmModal from "./components/ScheduleConfirmModal";
 import LoginPage from "./views/LoginPage";
+import ChangePasswordPage from "./views/ChangePasswordPage";
 import AdvisorView from "./views/advisor/AdvisorView";
 import SupervisorView from "./views/supervisor/SupervisorView";
 
 // Raíz: valida el token guardado, maneja login/logout y elige la vista según el rol.
 // El asesor confirma su jornada antes de entrar (eso crea su sesión en el servidor).
+// Con la contraseña inicial pendiente de cambio, primero se pide elegir una propia.
 export default function App() {
   const [auth,setAuth]=useState(null);
   const [ready,setReady]=useState(false);
   const [pendingLogin,setPendingLogin]=useState(null); // {user, todaySchedule}
+  const [mustChange,setMustChange]=useState(null);     // {user, todaySchedule}: falta cambiar la contraseña
 
   useEffect(()=>{
     const token=localStorage.getItem("bsched_token");
     if (!token) { sessionStorage.removeItem("bsched_auth"); setReady(true); return; }
     authAPI.me().then(user=>{
+      if (user.mustChangePassword) { setMustChange({user}); return; }
       const savedAuth=JSON.parse(sessionStorage.getItem("bsched_auth")||"null");
       setAuth(savedAuth||{user,sessionId:null});
       connectSocket();
@@ -35,6 +39,7 @@ export default function App() {
 
   // Después del login en la API: el supervisor entra directo, el asesor confirma su jornada
   const requestLogin=useCallback((user,todaySchedule)=>{
+    if (user.mustChangePassword) { setMustChange({user,todaySchedule}); return; }
     if (user.role!=="advisor") { login(user,null); return; }
     setPendingLogin({user,todaySchedule});
   },[login]);
@@ -62,6 +67,14 @@ export default function App() {
   },[auth]);
 
   if (!ready) return null;
+
+  if (mustChange) return (
+    <ChangePasswordPage
+      user={mustChange.user}
+      onChanged={user=>{ setMustChange(null); requestLogin(user,mustChange.todaySchedule); }}
+      onLogout={()=>{ authAPI.logout(); setMustChange(null); }}
+    />
+  );
 
   if (pendingLogin) return (
     <ScheduleConfirmModal

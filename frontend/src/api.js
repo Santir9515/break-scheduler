@@ -47,6 +47,12 @@ export const authAPI = {
     return data; // { token, user, todaySchedule }
   },
   me: async () => (await api.get('/api/auth/me')).data,
+  // Cambio de contraseña propio: el servidor devuelve un token nuevo, sin la marca de cambio pendiente
+  changePassword: async (currentPassword, newPassword) => {
+    const { data } = await api.post('/api/auth/change-password', { currentPassword, newPassword });
+    localStorage.setItem('bsched_token', data.token);
+    return data; // { token, user }
+  },
   logout: () => {
     localStorage.removeItem('bsched_token');
     sessionStorage.removeItem('bsched_auth');

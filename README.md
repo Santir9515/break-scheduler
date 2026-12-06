@@ -72,11 +72,12 @@ docker compose up -d --build
 
 1. **Requerido Claro** (Excel) — pestaña Configuración.
 2. **Jornadas** (Excel con una hoja por día: nombre, entrada, salida, legajo, contraseña, email, supervisor) — pestaña Asesores.
-3. Los asesores entran con su legajo, confirman la jornada y el sistema asigna el break a los 30 min (o lo confirma si ya estaba planificado para ese día).
+3. Los asesores entran con su legajo; la primera vez cambian la contraseña inicial por una propia. Después confirman la jornada y el sistema asigna el break a los 30 min (o lo confirma si ya estaba planificado para ese día).
 
 ## Seguridad
 
 - Sin credenciales por defecto: el primer supervisor se crea desde `BOOTSTRAP_*` en `.env`.
+- Cambio de contraseña obligatorio cuando la puso otra persona (carga masiva, alta manual o blanqueo de un supervisor). Hasta cambiarla, el servidor solo acepta el cambio (403 `PASSWORD_CHANGE_REQUIRED` en el resto). La nueva: mínimo 6 caracteres, distinta de la actual y del legajo.
 - JWT de 12 h, Socket.io autenticado, CORS restringido al dominio, rate limiting en login, `helmet`.
 - Todas las consultas filtran por organización (`tenant_id`).
 - `.env` nunca se sube al repositorio.

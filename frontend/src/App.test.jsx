@@ -109,4 +109,30 @@ describe("App", () => {
     await user.click(await screen.findByRole("button",{name:"Igual estoy trabajando"}));
     expect(sessionsAPI.create).toHaveBeenCalledWith("09:00","15:00","09:00","15:00"); // con su horario habitual
   });
+
+  it("en el primer ingreso pide cambiar la contraseña antes de confirmar la jornada", async () => {
+    const user=userEvent.setup();
+    authAPI.login.mockResolvedValue({user:{...ADVISOR,mustChangePassword:true},todaySchedule:{start:"09:00",end:"15:00"}});
+    authAPI.changePassword.mockResolvedValue({token:"t2",user:{...ADVISOR,startTime:undefined,endTime:undefined,mustChangePassword:false}});
+    render(<App/>);
+    await login(user);
+    expect(await screen.findByText("Elegí tu contraseña")).toBeInTheDocument();
+    expect(screen.queryByText("Confirmá tu jornada de hoy")).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Contraseña actual"),"secreta1");
+    await user.type(screen.getByLabelText("Contraseña nueva"),"Mi-clave-9");
+    await user.type(screen.getByLabelText("Repetí la contraseña nueva"),"Mi-clave-9{Enter}");
+    expect(authAPI.changePassword).toHaveBeenCalledWith("secreta1","Mi-clave-9");
+    // sigue el flujo normal con la jornada que trajo el login
+    expect(await screen.findByText("Confirmá tu jornada de hoy")).toBeInTheDocument();
+    await user.click(screen.getByRole("button",{name:"Confirmar y entrar"}));
+    expect(sessionsAPI.create).toHaveBeenCalledWith("09:00","15:00","09:00","15:00");
+  });
+
+  it("al recargar con el cambio pendiente vuelve a pedirlo y no conecta el socket", async () => {
+    localStorage.setItem("bsched_token","t");
+    authAPI.me.mockResolvedValue({...SUPERVISOR,mustChangePassword:true});
+    render(<App/>);
+    expect(await screen.findByText("Elegí tu contraseña")).toBeInTheDocument();
+    expect(connectSocket).not.toHaveBeenCalled();
+  });
 });

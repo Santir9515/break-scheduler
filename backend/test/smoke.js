@@ -13,6 +13,12 @@ const call = async (method, path, token, body) => {
   let data = null; try { data = await r.json(); } catch {}
   return { status: r.status, data };
 };
+// Primer ingreso de un asesor de la carga masiva: cambia la contraseña inicial y devuelve el token nuevo
+const firstLogin = async (dni, pwd = 'claro123') => {
+  const r1 = await call('POST', '/api/auth/login', null, { dni, password: pwd, tenantSlug: SLUG });
+  const r2 = await call('POST', '/api/auth/change-password', r1.data.token, { currentPassword: pwd, newPassword: `Nueva-${dni}` });
+  return { login: r1, token: r2.data.token, user: r2.data.user };
+};
 const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Argentina/Buenos_Aires' }));
 
 (async () => {
@@ -51,8 +57,26 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
   console.log('Permisos');
   r = await call('POST', '/api/auth/login', null, { dni: 'T100', password: 'claro123', tenantSlug: SLUG });
   ok(r.status === 200, 'login asesor con DEFAULT_ADVISOR_PASSWORD');
-  const a1 = r.data.token, a1id = r.data.user.id;
   ok(r.data.todaySchedule?.start === '09:00' && r.data.user.startTime === '09:00', 'login devuelve jornada de hoy');
+
+  console.log('Cambio de contraseña en el primer ingreso');
+  ok(r.data.user.mustChangePassword === true, 'asesor de la carga masiva debe cambiar la contraseña');
+  const t0 = r.data.token;
+  r = await call('GET', '/api/sessions/me', t0);
+  ok(r.status === 403 && r.data?.code === 'PASSWORD_CHANGE_REQUIRED', 'sin cambiarla no puede operar (403)');
+  r = await call('GET', '/api/auth/me', t0);
+  ok(r.status === 200 && r.data.mustChangePassword === true, '/me sí responde e informa el cambio pendiente');
+  r = await call('POST', '/api/auth/change-password', t0, { currentPassword: 'mala', newPassword: 'Nueva-T100' });
+  ok(r.status === 400 && /actual/.test(r.data.error), 'contraseña actual incorrecta → 400');
+  r = await call('POST', '/api/auth/change-password', t0, { currentPassword: 'claro123', newPassword: 'claro123' });
+  ok(r.status === 400, 'la nueva no puede ser igual a la actual');
+  r = await call('POST', '/api/auth/change-password', t0, { currentPassword: 'claro123', newPassword: 'Nueva-T100' });
+  ok(r.status === 200 && r.data.token && r.data.user.mustChangePassword === false, 'cambio de contraseña ok');
+  const a1 = r.data.token, a1id = r.data.user.id;
+  r = await call('POST', '/api/auth/login', null, { dni: 'T100', password: 'claro123', tenantSlug: SLUG });
+  ok(r.status === 401, 'la contraseña inicial ya no sirve');
+  r = await call('POST', '/api/auth/login', null, { dni: 'T100', password: 'Nueva-T100', tenantSlug: SLUG });
+  ok(r.status === 200 && r.data.user.mustChangePassword === false, 'entra con la nueva, sin pedir cambio');
   r = await call('GET', '/api/users', a1); ok(r.status === 403, 'asesor no lista usuarios');
   r = await call('GET', '/api/schedules/weekly', a1); ok(r.status === 403, 'asesor no ve jornadas de todos');
   r = await call('POST', '/api/schedules/required/bulk', a1, { required }); ok(r.status === 403, 'asesor no carga requerido');
@@ -83,8 +107,8 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
   ok(r.data?.break_start, 'jornada igual a la planificada → break planificado confirmado');
   const planned1 = r.data.break_start;
 
-  r = await call('POST', '/api/auth/login', null, { dni: 'T101', password: 'claro123', tenantSlug: SLUG });
-  const a2 = r.data.token, a2id = r.data.user.id;
+  const fl = await firstLogin('T101');
+  const a2 = fl.token, a2id = fl.user.id;
   r = await call('POST', '/api/sessions', a2, { actualStart: '10:00', actualEnd: '19:00' });
   ok(r.status === 201, 'sesión con horario distinto al plan');
   const s2 = r.data.id;
@@ -112,7 +136,19 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
   console.log('Usuarios');
   r = await call('POST', '/api/users', sup, { dni: 'T900', name: 'Nuevo', password: '123' }); ok(r.status === 400, 'contraseña corta rechazada');
   r = await call('POST', '/api/users', sup, { dni: 'T900', name: 'Nuevo', password: 'secreta1' }); ok(r.status === 201, 'alta de asesor');
+  const t900 = r.data.id;
   r = await call('POST', '/api/users', sup, { dni: 'T900', name: 'Nuevo', password: 'secreta1' }); ok(r.status === 409, 'legajo repetido → 409');
+  r = await call('POST', '/api/auth/login', null, { dni: 'T900', password: 'secreta1', tenantSlug: SLUG });
+  ok(r.data.user?.mustChangePassword === true, 'el alta manual también obliga a cambiar la contraseña');
+  const t900tok = (await call('POST', '/api/auth/change-password', r.data.token, { currentPassword: 'secreta1', newPassword: 'Propia-900' })).data.token;
+  r = await call('GET', '/api/sessions/me', t900tok); ok(r.status === 200, 'después del cambio opera normalmente');
+  r = await call('PUT', `/api/users/${t900}`, sup, { password: 'blanqueo1' }); ok(r.status === 200, 'el supervisor blanquea la contraseña');
+  r = await call('POST', '/api/auth/login', null, { dni: 'T900', password: 'blanqueo1', tenantSlug: SLUG });
+  ok(r.data.user?.mustChangePassword === true, 'el blanqueo vuelve a obligar el cambio');
+  await call('POST', '/api/users', sup, { dni: '30999888', name: 'Con DNI', password: 'inicial1' });
+  r = await call('POST', '/api/auth/login', null, { dni: '30999888', password: 'inicial1', tenantSlug: SLUG });
+  r = await call('POST', '/api/auth/change-password', r.data.token, { currentPassword: 'inicial1', newPassword: '30999888' });
+  ok(r.status === 400 && /legajo/.test(r.data.error), 'la nueva no puede ser el legajo / DNI');
   const supId = (await call('GET', '/api/auth/me', sup)).data.id;
   r = await call('DELETE', `/api/users/${supId}`, sup); ok(r.status === 400, 'no se puede borrar a sí mismo');
   r = await call('GET', '/api/users', sup); ok(r.data.every(u => u.supervisor !== undefined), 'users incluye alias supervisor');

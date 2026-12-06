@@ -22,6 +22,7 @@ const io = new Server(server, { cors: { origin: corsOrigin, methods: ['GET', 'PO
 io.use((socket, next) => {
   try {
     const u = jwt.verify(socket.handshake.auth?.token || '', config.jwtSecret);
+    if (u.mustChangePassword) throw new Error('cambio de contraseña pendiente');
     socket.data.tenantId = u.tenantId;
     next();
   } catch { next(new Error('unauthorized')); }

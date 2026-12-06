@@ -4,6 +4,7 @@ const { query } = require('../db');
 const { signToken, authenticate } = require('../middleware/auth');
 const { handle } = require('../middleware/handle');
 const { dayNameToday } = require('../lib/time');
+const { hashPwd, newPasswordProblem } = require('../lib/passwords');
 
 // Hash dummy para igualar tiempos cuando el usuario no existe
 const DUMMY = bcrypt.hashSync('dummy-password', 10);
@@ -13,6 +14,13 @@ const publicUser = (u, tenant) => ({
   tenantId: tenant.id, tenantName: tenant.name,
   campaignId: u.campaign_id, campaignName: u.campaign_name || null,
   supervisor: u.supervisor_name,
+  mustChangePassword: !!u.must_change_password,
+});
+
+// El token lleva la marca de cambio pendiente: mientras esté, el servidor solo acepta el cambio de contraseña
+const tokenFor = (u, tenantId) => signToken({
+  id: u.id, tenantId, campaignId: u.campaign_id, role: u.role, dni: u.dni, name: u.name,
+  ...(u.must_change_password ? { mustChangePassword: true } : {}),
 });
 
 const todayScheduleOf = async user => {
@@ -23,6 +31,12 @@ const todayScheduleOf = async user => {
   if (!s) return null;
   return s.is_off ? 'OFF' : { start: s.start_time?.slice(0, 5), end: s.end_time?.slice(0, 5) };
 };
+
+const userWithTenant = async id => (await query(
+  `SELECT u.*, c.name AS campaign_name, t.name AS tenant_name FROM users u
+   JOIN tenants t ON t.id = u.tenant_id
+   LEFT JOIN campaigns c ON c.id = u.campaign_id
+   WHERE u.id=$1 AND u.active=true`, [id])).rows[0];
 
 router.post('/login', handle(async (req, res) => {
   const { dni, password, tenantSlug } = req.body || {};
@@ -41,22 +55,34 @@ router.post('/login', handle(async (req, res) => {
   const todaySchedule = await todayScheduleOf(user);
   const out = publicUser(user, tenant);
   if (todaySchedule && todaySchedule !== 'OFF') { out.startTime = todaySchedule.start; out.endTime = todaySchedule.end; }
-
-  const token = signToken({
-    id: user.id, tenantId: tenant.id, campaignId: user.campaign_id,
-    role: user.role, dni: user.dni, name: user.name,
-  });
-  res.json({ token, user: out, todaySchedule });
+  res.json({ token: tokenFor(user, tenant.id), user: out, todaySchedule });
 }));
 
 router.get('/me', authenticate, handle(async (req, res) => {
-  const { rows: [u] } = await query(
-    `SELECT u.*, c.name AS campaign_name, t.name AS tenant_name FROM users u
-     JOIN tenants t ON t.id = u.tenant_id
-     LEFT JOIN campaigns c ON c.id = u.campaign_id
-     WHERE u.id=$1 AND u.active=true`, [req.user.id]);
+  const u = await userWithTenant(req.user.id);
   if (!u) return res.status(401).json({ error: 'Usuario no encontrado' });
   res.json(publicUser(u, { id: u.tenant_id, name: u.tenant_name }));
 }, 'Error interno'));
+
+// Cambio de contraseña del propio usuario (obligatorio en el primer ingreso). Devuelve un token nuevo, sin la marca.
+// Los errores son 400, no 401: el frontend trata un 401 como sesión vencida.
+router.post('/change-password', authenticate, handle(async (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+    return res.status(400).json({ error: 'currentPassword y newPassword son requeridos' });
+  }
+  const u = await userWithTenant(req.user.id);
+  if (!u) return res.status(401).json({ error: 'Usuario no encontrado' });
+  if (!(await bcrypt.compare(currentPassword, u.password_hash))) {
+    return res.status(400).json({ error: 'La contraseña actual no es correcta' });
+  }
+  const problem = newPasswordProblem(newPassword, { dni: u.dni, current: currentPassword });
+  if (problem) return res.status(400).json({ error: problem });
+
+  await query('UPDATE users SET password_hash=$1, must_change_password=false WHERE id=$2',
+    [await hashPwd(newPassword), u.id]);
+  u.must_change_password = false;
+  res.json({ token: tokenFor(u, u.tenant_id), user: publicUser(u, { id: u.tenant_id, name: u.tenant_name }) });
+}, 'Error al cambiar la contraseña'));
 
 module.exports = router;
