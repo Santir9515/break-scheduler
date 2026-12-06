@@ -36,4 +36,3 @@ Alcance: `break-scheduler.jsx` (frontend, 2189 líneas, versión de la PC de San
 - Forzar cambio de contraseña en el primer ingreso de cada asesor.
 - Avisar al supervisor de reasignaciones automáticas (hoy solo las genera el cierre manual de sesión).
 - Alta de nuevos clientes (tenants) desde la app y un subdominio por cliente.
-- Generar y versionar `package-lock.json` del frontend (`npm install` en una PC con acceso a cdn.sheetjs.com).

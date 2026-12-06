@@ -59,9 +59,9 @@ docker compose up -d --build
 
 ## Pruebas
 
-- **Backend, unitarias** (algoritmo de breaks, horarios, cierre de sesiones; no necesitan base): `cd backend && npm install && npm test`
+- **Backend, unitarias** (algoritmo de breaks, horarios, cierre de sesiones; no necesitan base): `cd backend && npm ci && npm test`
 - **Backend, de punta a punta** (contra una API levantada): `cd backend && BASE=http://localhost:3001 SLUG=<slug> ADMIN_PWD=<clave> npm run test:smoke`
-- **Frontend** (no necesita backend; la API se simula): `cd frontend && npm install && npm test`
+- **Frontend** (no necesita backend; la API se simula): `cd frontend && npm ci && npm test`
   - `npm run test:watch` las vuelve a correr al guardar.
   - Usa Vitest + Testing Library sobre jsdom. Las pruebas están junto al código (`*.test.js[x]`); los datos y la API simulada, en `src/test/`.
 - **CI** (GitHub Actions, `.github/workflows/ci.yml`): en cada push a `main` y en cada pull request corre todo lo anterior (la prueba de punta a punta, contra una base PostgreSQL descartable), el build del frontend y la construcción de las dos imágenes Docker.
