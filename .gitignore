@@ -5,3 +5,7 @@ dist/
 .DS_Store
 Thumbs.db
 backups/
+
+# Excel con datos reales (nóminas, requeridos): no se suben
+*.xlsx
+*.xls

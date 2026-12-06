@@ -3,6 +3,10 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, R
 import CLARO_LOGO from "./assets/claro-logo.jpg";
 import VN_LOGO from "./assets/vn-logo.jpg";
 import { authAPI, sessionsAPI, usersAPI, breaksAPI, schedulesAPI, plannedAPI, connectSocket, getSocket, disconnectSocket } from "./api";
+import { isNominaSheet, parseNominaRows, parseRequiredRows } from "./importers";
+
+// Resume una lista de errores de importación para mostrar en un toast
+const resumirErrores = errs => errs.slice(0,3).join(" · ")+(errs.length>3?` · y ${errs.length-3} más`:"");
 
 // ─── Logos ────────────────────────────────────────────────────────────────────
 
@@ -1085,11 +1089,18 @@ function SupervisorView({auth,onLogout}) {
       const buf=await file.arrayBuffer();
       const wb=window.XLSX.read(buf);
       const rows=window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1});
-      const result={};
-      for (let i=1;i<rows.length;i++) { const row=rows[i],d=row[1]; if (!d) continue; result[d]={}; for (let j=2;j<=49;j++) result[d][INTERVALS[j-2]]=Math.ceil((parseFloat(row[j])||0)*2); }
+      // Detecta las columnas por encabezado ("Día", "H0000"…"H2330"); si no, usa el formato viejo
+      const {required:result,errors}=parseRequiredRows(rows);
+      const dias=Object.keys(result);
+      if (errors.length||!dias.length) {
+        showToast(errors.length?`No se cargó el requerido: ${resumirErrores(errors)}`
+          :`No se encontraron días en la hoja "${wb.SheetNames[0]}". Se espera una columna "Día" y columnas H0000…H2330.`,"error");
+        e.target.value="";
+        return;
+      }
       try {
         await schedulesAPI.requiredBulk(result);
-        showToast("Requerido Claro guardado");
+        showToast(`Requerido Claro guardado (${dias.length} días)`);
       } catch(apiErr) {
         showToast(apiErr?.error||"No se pudo guardar el requerido en el servidor","error");
       }
@@ -1103,6 +1114,33 @@ function SupervisorView({auth,onLogout}) {
     try {
       const buf=await file.arrayBuffer();
       const wb=window.XLSX.read(buf,{type:"array",cellText:true,cellDates:false});
+
+      // Formato nómina: una hoja con un asesor por fila y los días como columnas
+      const hojaNomina=wb.SheetNames.find(sn=>
+        isNominaSheet(window.XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:false,defval:""})));
+      if (hojaNomina) {
+        const rows=window.XLSX.utils.sheet_to_json(wb.Sheets[hojaNomina],{header:1,raw:false,defval:""});
+        const {advisors,schedules,errors}=parseNominaRows(rows);
+        if (errors.length||!advisors.length) {
+          showToast(errors.length?`No se cargó la nómina: ${resumirErrores(errors)}`
+            :`La hoja "${hojaNomina}" no tiene asesores`,"error");
+          e.target.value="";
+          return;
+        }
+        try {
+          await usersAPI.bulk(advisors);
+          await schedulesAPI.weeklyBulkByDni(schedules);
+        } catch(apiErr) {
+          showToast(apiErr?.error||"No se pudo guardar la nómina en el servidor","error");
+          e.target.value="";
+          return;
+        }
+        await syncData(true);
+        const offCount=schedules.filter(s=>s.isOff).length;
+        showToast(`Nómina cargada: ${advisors.length} asesores · ${offCount} francos detectados`);
+        e.target.value="";
+        return;
+      }
 
       // Robust day key mapping — strip ALL diacritics + lowercase for matching
       const norm = s => s.trim().toLowerCase()
@@ -1204,6 +1242,14 @@ function SupervisorView({auth,onLogout}) {
       });
 
       const newAdvs=Object.values(advByLeg);
+      // Sin asesores no tiene sentido llamar a la API: explicar qué formato se esperaba
+      if (!newAdvs.length) {
+        showToast(loadedDays.length
+          ?"Las hojas de días no tienen asesores (se espera el nombre en la columna A)"
+          :`No se reconoció el formato. Hojas del archivo: ${wb.SheetNames.join(", ")}. Se espera una hoja por día (LUNES…DOMINGO) o una nómina con columnas DOCUMENTO y LUNES…DOMINGO.`,"error");
+        e.target.value="";
+        return;
+      }
       // Save to API
       try {
         await usersAPI.bulk(newAdvs.map(u=>({
@@ -2047,7 +2093,7 @@ Enviado desde Break Scheduler · VN Global`;
               <div style={card}>
                 <div style={{fontSize:14,fontWeight:600,marginBottom:"0.75rem",color:C.gray900}}>Carga masiva de jornadas</div>
                 <div style={{fontSize:12,color:C.textSec,marginBottom:12}}>
-                  Columnas: <br/>Cargá el Excel con todas las hojas (LUNES a DOMINGO). El sistema lee cada hoja y guarda la jornada completa de la semana por asesor, incluyendo francos (OFF). También acepta cargar solo una hoja.
+                  Acepta dos formatos: <br/>• Nómina: una hoja con un asesor por fila, columnas DOCUMENTO, APELLIDOS, NOMBRES, EQUIPO y LUNES…DOMINGO ("09:00 - 15:00" u "OFF"). El asesor entra con su DOCUMENTO como usuario y contraseña inicial. <br/>• Una hoja por día (LUNES a DOMINGO) con nombre, entrada, salida, legajo, contraseña, email y supervisor. Los asesores que no figuran en un día quedan de franco (OFF).
                 </div>
                 <input type="file" accept=".xlsx,.xls" onChange={handleJornadasUpload}
                   style={{display:"none"}} id="jornadas-upload"/>
