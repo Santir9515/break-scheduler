@@ -7,6 +7,7 @@ const rateLimit = require('express-rate-limit');
 const jwt = require('jsonwebtoken');
 const config = require('./config');
 const { pool } = require('./db');
+const { supervisorsRoom } = require('./lib/breakService');
 
 const app = express();
 app.set('trust proxy', 1); // detrás de Caddy
@@ -24,10 +25,14 @@ io.use((socket, next) => {
     const u = jwt.verify(socket.handshake.auth?.token || '', config.jwtSecret);
     if (u.mustChangePassword) throw new Error('cambio de contraseña pendiente');
     socket.data.tenantId = u.tenantId;
+    socket.data.role = u.role;
     next();
   } catch { next(new Error('unauthorized')); }
 });
-io.on('connection', socket => socket.join(socket.data.tenantId));
+io.on('connection', socket => {
+  socket.join(socket.data.tenantId);
+  if (socket.data.role === 'supervisor') socket.join(supervisorsRoom(socket.data.tenantId));
+});
 app.set('io', io);
 
 // ── Middleware ──

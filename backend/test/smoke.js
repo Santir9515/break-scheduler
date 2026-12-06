@@ -130,6 +130,7 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
   console.log('Logout y reasignación');
   r = await call('DELETE', `/api/sessions/${s2}`, a1); ok(r.status === 404, 'asesor no cierra sesión ajena');
   r = await call('DELETE', `/api/sessions/${s2}`, a2); ok(r.status === 200, 'asesor cierra su propia sesión (antes daba 403)');
+  ok(r.data.reassignment === undefined, 'al asesor no le llega el aviso con nombres de otros');
   r = await call('GET', '/api/sessions/me', a2); ok(r.data === null, 'sesión cerrada ya no figura activa');
   r = await call('GET', '/api/sessions', sup); ok(r.data.length === 1, 'queda 1 sesión activa');
 

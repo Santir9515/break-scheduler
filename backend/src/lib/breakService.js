@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const { pickBreak } = require('./breakAlgo');
 const { t2m, m2t, dayNameOf, nowMins, todayISO, lunchFor } = require('./time');
 
@@ -143,7 +144,28 @@ const breakEvent = row => ({
 
 const emitAssigned = (io, tenantId, ev) => io?.to(tenantId).emit('break:assigned', ev);
 
+// Sala de los supervisores de un tenant (los avisos con nombres de otros asesores van solo ahí)
+const supervisorsRoom = tenantId => `${tenantId}:supervisores`;
+
+// Alerta para el supervisor cuando el cierre de una o más sesiones movió breaks de otros.
+// reason: 'logout' (cerró el asesor), 'supervisor' (la cerró un supervisor) o 'auto' (vencida).
+// Devuelve null si no cambió ningún break.
+const reassignmentAlert = async (client, { reason, leavingUserIds, changed }) => {
+  if (!changed.length) return null;
+  const ids = [...new Set([...leavingUserIds, ...changed.map(c => c.userId)])];
+  const { rows } = await client.query('SELECT id, name FROM users WHERE id = ANY($1::uuid[])', [ids]);
+  const nameOf = new Map(rows.map(r => [r.id, r.name]));
+  return {
+    id: crypto.randomUUID(), type: 'reassignment', reason, timestamp: new Date().toISOString(),
+    leaving: leavingUserIds.map(id => nameOf.get(id) || 'Asesor').join(', '),
+    changed: changed.map(c => ({ name: nameOf.get(c.userId) || 'Asesor', breakStart: c.breakStart, breakEnd: c.breakEnd })),
+  };
+};
+
+const emitReassigned = (io, tenantId, alert) => alert && io?.to(supervisorsRoom(tenantId)).emit('breaks:reassigned', alert);
+
 module.exports = {
   assignForSession, reassignPending, planDay, activeSessionsOf, requiredMap,
   breakEvent, emitAssigned, lock, advisoryLock,
+  supervisorsRoom, reassignmentAlert, emitReassigned,
 };

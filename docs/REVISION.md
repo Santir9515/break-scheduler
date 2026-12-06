@@ -31,8 +31,8 @@ Alcance: `break-scheduler.jsx` (frontend, 2189 líneas, versión de la PC de San
 - Cierre automático de sesiones vencidas y reasignación de breaks pendientes cuando alguien se va.
 - App instalable (PWA).
 - Cambio de contraseña obligatorio en el primer ingreso (y después de un blanqueo), exigido también por el servidor.
+- Aviso al supervisor (en vivo y en Alertas) de toda reasignación de breaks: cierre del asesor, de otro supervisor o automático por sesión vencida.
 - CI con GitHub Actions: pruebas de backend y frontend, prueba de punta a punta e imágenes Docker en cada push.
 
 ## Pendiente (hoja de ruta)
-- Avisar al supervisor de reasignaciones automáticas (hoy solo las genera el cierre manual de sesión).
 - Alta de nuevos clientes (tenants) desde la app y un subdominio por cliente.

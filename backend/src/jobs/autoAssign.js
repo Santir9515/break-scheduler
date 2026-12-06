@@ -2,7 +2,7 @@
 const { query, withTx } = require('../db');
 const config = require('../config');
 const { todayISO, addDays, nowMins, t2m } = require('../lib/time');
-const { assignForSession, reassignPending, breakEvent, emitAssigned } = require('../lib/breakService');
+const { assignForSession, reassignPending, breakEvent, emitAssigned, reassignmentAlert, emitReassigned } = require('../lib/breakService');
 
 let running = false;
 
@@ -21,16 +21,21 @@ async function closeStale(io) {
   const today = todayISO();
   const nm = nowMins();
   const { rows } = await query(
-    `SELECT id, tenant_id, day_date, actual_start, actual_end FROM sessions
+    `SELECT id, tenant_id, user_id, day_date, actual_start, actual_end FROM sessions
      WHERE active = true AND day_date <= $1`, [today]);
   const stale = rows.filter(s => isExpired(s, today, nm));
   if (!stale.length) return;
   await query(`UPDATE sessions SET active=false, logout_time=NOW() WHERE id = ANY($1::uuid[])`, [stale.map(s => s.id)]);
   const tenants = [...new Set(stale.map(s => s.tenant_id))];
   for (const t of tenants) {
-    const changed = await withTx(c => reassignPending(c, t, today));
+    const leavingUserIds = stale.filter(s => s.tenant_id === t).map(s => s.user_id);
+    const { changed, alert } = await withTx(async c => {
+      const changed = await reassignPending(c, t, today);
+      return { changed, alert: await reassignmentAlert(c, { reason: 'auto', leavingUserIds, changed }) };
+    });
     io?.to(t).emit('session:ended', { auto: true });
     changed.forEach(ev => emitAssigned(io, t, ev));
+    emitReassigned(io, t, alert); // el supervisor se entera aunque nadie haya cerrado la sesión a mano
   }
   console.log(`[job] ${stale.length} sesión(es) vencida(s) cerradas`);
 }

@@ -1,8 +1,16 @@
 import { card, cardBox } from "../../theme";
 import { fmtClock } from "../../lib/time";
 
-// Reasignaciones de break generadas al finalizar sesiones
+// Qué pasó con la sesión que provocó la reasignación (las alertas viejas no traen reason)
+const WHY = {
+  logout: "cerró su sesión",
+  supervisor: "fue desconectado/a por un supervisor",
+  auto: "superó su horario de salida y el sistema cerró la sesión",
+};
+
+// Reasignaciones de break generadas al finalizar sesiones (la más reciente arriba)
 export default function AlertsTab({alerts}) {
+  alerts=[...alerts].reverse();
   return (
     <div>
       <div className="mb-4">
@@ -26,7 +34,7 @@ export default function AlertsTab({alerts}) {
               </div>
               {a.type==="reassignment"&&(
                 <div className="text-[12px] text-muted">
-                  <strong>{a.leaving}</strong> finalizó su sesión. Breaks reasignados: {a.changed?.map(c=>`${c.name} → ${c.breakStart}`).join(", ")}
+                  <strong>{a.leaving}</strong> {WHY[a.reason]||"finalizó su sesión"}. Breaks reasignados: {a.changed?.map(c=>`${c.name} → ${c.breakStart}`).join(", ")}
                 </div>
               )}
             </div>

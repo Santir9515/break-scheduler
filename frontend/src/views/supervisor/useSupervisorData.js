@@ -1,11 +1,14 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { sessionsAPI, usersAPI, schedulesAPI, getSocket } from "../../api";
 import { mapSession } from "../../lib/sessions";
-import { loadPendingAlerts } from "../../lib/pendingAlerts";
+import { loadPendingAlerts, addPendingAlert, hasPendingAlert } from "../../lib/pendingAlerts";
 
 // Datos del supervisor. Cada 10 s (y con cada evento del socket) se refrescan las sesiones;
 // usuarios, requerido y jornadas, una vez por minuto o con syncData(true).
-export function useSupervisorData() {
+// onReassigned(alerta): el servidor movió breaks al cerrarse sesiones (también las vencidas, que cierra solo).
+export function useSupervisorData(onReassigned) {
+  const onReassignedRef=useRef(onReassigned);
+  onReassignedRef.current=onReassigned;
   const [sessions,setSessions]=useState([]);
   const [users,setUsers]=useState([]);
   const [required,setRequired]=useState(null);
@@ -36,9 +39,16 @@ export function useSupervisorData() {
     const tFull=setInterval(()=>syncData(true),60000);
     const socket=getSocket();
     const onEvent=()=>syncData(false);
+    const onReassignedEvent=alert=>{
+      const isNew=!hasPendingAlert(alert.id);
+      setPendingAlerts(addPendingAlert(alert));
+      if (isNew) onReassignedRef.current?.(alert);
+      syncData(false);
+    };
     if (socket) {
       socket.on("session:ended",onEvent);
       socket.on("break:assigned",onEvent);
+      socket.on("breaks:reassigned",onReassignedEvent);
     }
     return ()=>{
       clearInterval(t);
@@ -46,6 +56,7 @@ export function useSupervisorData() {
       if (socket) {
         socket.off("session:ended",onEvent);
         socket.off("break:assigned",onEvent);
+        socket.off("breaks:reassigned",onReassignedEvent);
       }
     };
   },[syncData]);

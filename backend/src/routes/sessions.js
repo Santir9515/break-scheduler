@@ -3,7 +3,7 @@ const { query, withTx } = require('../db');
 const { authenticate, supervisorOnly } = require('../middleware/auth');
 const { handle } = require('../middleware/handle');
 const { todayISO, addDays, isValidTime, lunchFor } = require('../lib/time');
-const { reassignPending, emitAssigned, advisoryLock } = require('../lib/breakService');
+const { reassignPending, emitAssigned, advisoryLock, reassignmentAlert, emitReassigned } = require('../lib/breakService');
 
 router.use(authenticate);
 
@@ -75,14 +75,19 @@ router.delete('/:id', handle(async (req, res) => {
       [req.params.id, req.user.tenantId, req.user.role, req.user.id]);
     if (!s) return null;
     const changed = await reassignPending(c, req.user.tenantId, s.day_date);
-    return { s, changed };
+    const reason = req.user.role === 'supervisor' && s.user_id !== req.user.id ? 'supervisor' : 'logout';
+    const alert = await reassignmentAlert(c, { reason, leavingUserIds: [s.user_id], changed });
+    return { s, changed, alert };
   });
   if (!out) return res.status(404).json({ error: 'Sesión no encontrada' });
 
   const io = req.app.get('io');
   io?.to(req.user.tenantId).emit('session:ended', { sessionId: out.s.id, userId: out.s.user_id });
   out.changed.forEach(ev => emitAssigned(io, req.user.tenantId, ev));
-  res.json({ ok: true, session: out.s, reassigned: out.changed.length, changed: out.changed });
+  emitReassigned(io, req.user.tenantId, out.alert);
+  // reassignment solo para supervisores: el asesor no necesita los nombres de sus compañeros
+  res.json({ ok: true, session: out.s, reassigned: out.changed.length, changed: out.changed,
+    ...(req.user.role === 'supervisor' && out.alert ? { reassignment: out.alert } : {}) });
 }, 'Error al finalizar sesión'));
 
 module.exports = router;

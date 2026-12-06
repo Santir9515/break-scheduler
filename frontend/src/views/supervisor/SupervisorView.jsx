@@ -25,7 +25,12 @@ export default function SupervisorView({auth,onLogout}) {
   const [selectedDay,setSelectedDay]=useState(todayES());
   const [cmsData,setCmsData]=useState(null); // se guarda acá para no perderlo al cambiar de pestaña
   const [toast,showToast]=useToast();
-  const {sessions,users,required,weekly,pendingAlerts,setPendingAlerts,syncData}=useSupervisorData();
+  // Reasignaciones que no hizo este supervisor (cierre del asesor, de otro supervisor o automático por vencimiento)
+  const onReassigned=useCallback(a=>{
+    const quien=a.reason==="auto"?`Sesión vencida de ${a.leaving}`:a.leaving;
+    showToast(`${quien}: ${a.changed.length} break(s) reasignados. Mirá Alertas.`,"warning");
+  },[showToast]);
+  const {sessions,users,required,weekly,pendingAlerts,setPendingAlerts,syncData}=useSupervisorData(onReassigned);
 
   const activeSessions=useMemo(()=>sessions.filter(s=>s.active),[sessions]);
   const advisors=useMemo(()=>users.filter(u=>u.role==="advisor"),[users]);
@@ -41,25 +46,19 @@ export default function SupervisorView({auth,onLogout}) {
     }
   },[syncData,showToast]);
 
-  // Finaliza la sesión; si el servidor reasignó breaks de otros, queda una alerta
+  // Finaliza la sesión; si el servidor reasignó breaks de otros, queda la alerta que arma el servidor
+  // (la misma que llega por el socket: no se duplica)
   const endSession=useCallback(async sessionId=>{
     try {
-      const leaving=sessions.find(s=>s.id===sessionId);
       const res=await sessionsAPI.end(sessionId);
       const changed=res?.changed||[];
-      if (changed.length>0&&leaving) {
-        setPendingAlerts(addPendingAlert({
-          id:`ral_${Date.now()}`,type:"reassignment",timestamp:new Date().toISOString(),
-          leaving:leaving.name,
-          changed:changed.map(c=>({name:sessions.find(s=>s.userId===c.userId)?.name||"Asesor",breakStart:c.breakStart,breakEnd:c.breakEnd})),
-        }));
-      }
+      if (res?.reassignment) setPendingAlerts(addPendingAlert(res.reassignment));
       await syncData(false);
       showToast(changed.length>0?`Sesión finalizada. ${changed.length} break(s) reasignados.`:"Sesión finalizada.",changed.length>0?"warning":"success");
     } catch(err) {
       showToast(err?.error||"No se pudo finalizar la sesión","error");
     }
-  },[sessions,syncData,showToast,setPendingAlerts]);
+  },[syncData,showToast,setPendingAlerts]);
 
   const tabs=[
     ["dashboard","Dashboard"],["sesiones",`Sesiones (${activeSessions.length})`],["asesores",`Asesores (${advisors.length})`],
