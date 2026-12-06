@@ -45,6 +45,7 @@ jobs:
       BOOTSTRAP_TENANT_SLUG: ci
       BOOTSTRAP_ADMIN_PASSWORD: Ci-admin-123456
       PLATFORM_ADMIN_PASSWORD: Ci-plataforma-123456
+      LOGIN_RATE_LIMIT: 200   # la prueba de punta a punta hace muchos logins desde la misma IP
       DEFAULT_ADVISOR_PASSWORD: claro123   # la prueba de punta a punta lo usa para loguear asesores
     steps:
       - uses: actions/checkout@v4

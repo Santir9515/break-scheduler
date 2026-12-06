@@ -49,7 +49,7 @@ app.use(cors({ origin: corsOrigin, credentials: true }));
 app.use(express.json({ limit: '5mb' }));
 
 const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false,
+  windowMs: 15 * 60 * 1000, limit: config.loginRateLimit, standardHeaders: true, legacyHeaders: false,
   message: { error: 'Demasiados intentos. Probá de nuevo en unos minutos.' },
 });
 app.use('/api/auth/login', loginLimiter);

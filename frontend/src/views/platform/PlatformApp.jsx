@@ -159,7 +159,7 @@ function LogoCell({tenant,onChanged,showToast}) {
   );
 }
 
-function TenantsTable({tenants,onToggle,onChanged,showToast}) {
+function TenantsTable({tenants,onToggle,onDelete,onChanged,showToast}) {
   return (
     <div className={`${cardBox} overflow-x-auto`}>
       <table className="w-full border-collapse">
@@ -181,9 +181,13 @@ function TenantsTable({tenants,onToggle,onChanged,showToast}) {
               <td className={tD}>{t.active_sessions}</td>
               <td className={tD}><span className={badge(t.active?"success":"danger")}>{t.active?"Activo":"Inactivo"}</span></td>
               <td className={tD}>
-                <button onClick={()=>onToggle(t)} className={btn(t.active?"danger":"","sm")}>
-                  {t.active?"Desactivar":"Activar"}
-                </button>
+                <div className="flex gap-2 whitespace-nowrap">
+                  <button onClick={()=>onToggle(t)} className={btn(t.active?"danger":"","sm")}>
+                    {t.active?"Desactivar":"Activar"}
+                  </button>
+                  {/* Borrar: solo inactivos y nunca el original (el servidor también lo exige) */}
+                  {!t.active&&!t.isDefault&&<button onClick={()=>onDelete(t)} className={btn("danger","sm")}>Borrar</button>}
+                </div>
               </td>
             </tr>
           ))}
@@ -314,6 +318,20 @@ export default function PlatformApp() {
     } catch(e) { showToast(e?.error||"No se pudo actualizar el cliente","error"); }
   };
 
+  // Borrado definitivo: hay que escribir el identificador del cliente
+  const remove=async t=>{
+    const typed=window.prompt(
+      `Esto BORRA "${t.name}" y todos sus datos: ${t.supervisors+t.advisors} usuarios, jornadas, requerido, sesiones y breaks. `+
+      `No se puede deshacer (solo restaurando un backup).\n\nPara confirmar, escribí su identificador: ${t.slug}`);
+    if (typed===null) return;
+    if (typed.trim().toLowerCase()!==t.slug) { showToast("El identificador no coincide: no se borró nada","error"); return; }
+    try {
+      await platformAPI.deleteTenant(t.id,typed.trim().toLowerCase());
+      showToast(`"${t.name}" borrado`,"warning");
+      load();
+    } catch(e) { showToast(e?.error||"No se pudo borrar el cliente","error"); }
+  };
+
   if (!ready) return null;
   if (!admin) return <PlatformLogin onLogin={setAdmin}/>;
   // Alta o blanqueo hecho por otro administrador: primero elige su contraseña
@@ -344,7 +362,7 @@ export default function PlatformApp() {
         {view==="clientes"&&<>
           <NewTenantForm onCreated={load} showToast={showToast}/>
           <div className="text-[15px] font-semibold text-ink mb-3">Clientes ({tenants.length})</div>
-          <TenantsTable tenants={tenants} onToggle={toggle} onChanged={load} showToast={showToast}/>
+          <TenantsTable tenants={tenants} onToggle={toggle} onDelete={remove} onChanged={load} showToast={showToast}/>
         </>}
         {view==="admins"&&<AdminsSection showToast={showToast}/>}
       </div>

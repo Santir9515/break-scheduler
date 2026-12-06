@@ -203,4 +203,28 @@ describe("PlatformApp", () => {
     await user.click(within(screen.getByText("Claro Argentina").closest("tr")).getByRole("button",{name:"Quitar"}));
     expect(platformAPI.removeLogo).toHaveBeenCalledWith("t1");
   });
+
+  it("borra un cliente inactivo solo si se escribe su identificador", async () => {
+    const user=userEvent.setup();
+    platformAPI.tenants.mockResolvedValue([T1,{...T2,active:false}]);
+    await loggedIn();
+    // el original (aunque estuviera inactivo) y los activos no tienen "Borrar"
+    expect(within(screen.getByText("Claro Argentina").closest("tr")).queryByRole("button",{name:"Borrar"})).not.toBeInTheDocument();
+    const fila=within(screen.getByText("Cliente Dos").closest("tr"));
+    const prompt=vi.spyOn(window,"prompt").mockReturnValueOnce(null).mockReturnValueOnce("otro").mockReturnValueOnce(" Cliente2 ");
+    await user.click(fila.getByRole("button",{name:"Borrar"}));
+    expect(prompt.mock.calls[0][0]).toMatch(/1 usuarios.*No se puede deshacer.*cliente2/s);
+    await user.click(fila.getByRole("button",{name:"Borrar"}));
+    expect(await screen.findByText("El identificador no coincide: no se borró nada")).toBeInTheDocument();
+    expect(platformAPI.deleteTenant).not.toHaveBeenCalled();
+    platformAPI.deleteTenant.mockResolvedValue({ok:true});
+    await user.click(fila.getByRole("button",{name:"Borrar"}));
+    expect(platformAPI.deleteTenant).toHaveBeenCalledWith("t2","cliente2");
+    expect(await screen.findByText('"Cliente Dos" borrado')).toBeInTheDocument();
+  });
+
+  it("los clientes activos no muestran \"Borrar\"", async () => {
+    await loggedIn();
+    expect(screen.queryByRole("button",{name:"Borrar"})).not.toBeInTheDocument();
+  });
 });

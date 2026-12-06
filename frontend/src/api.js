@@ -93,6 +93,8 @@ export const platformAPI = {
   // dataUrl: imagen PNG, JPEG o WebP de hasta 500 KB, como data URL
   setLogo: async (id, dataUrl) => (await api.put(`/api/platform/tenants/${id}/logo`, { dataUrl })).data,
   removeLogo: async id => (await api.delete(`/api/platform/tenants/${id}/logo`)).data,
+  // Borrado definitivo (el cliente tiene que estar inactivo; confirmSlug = su identificador)
+  deleteTenant: async (id, confirmSlug) => (await api.delete(`/api/platform/tenants/${id}`, { data: { confirmSlug } })).data,
 };
 
 export const usersAPI = {

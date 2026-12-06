@@ -12,6 +12,8 @@ const config = {
     .split(',').map(s => s.trim()).filter(Boolean),
   defaultAdvisorPassword: process.env.DEFAULT_ADVISOR_PASSWORD || '',
   assignDelayMins: parseInt(process.env.ASSIGN_DELAY_MINS || '30', 10),
+  // Intentos de login por IP cada 15 min (clientes y panel juntos). Las pruebas de punta a punta lo suben.
+  loginRateLimit: parseInt(process.env.LOGIN_RATE_LIMIT || '20', 10),
   // Dominio base: el cliente original entra por acá; los demás por <slug>.<dominio base>
   baseDomain: (process.env.BASE_DOMAIN || 'localhost').trim().toLowerCase(),
   defaultTenantSlug: process.env.BOOTSTRAP_TENANT_SLUG || 'demo',

@@ -194,6 +194,30 @@ router.patch('/tenants/:id', handle(async (req, res) => {
   res.json({ ...t, url: urlOf(t.slug) });
 }, 'Error al actualizar el cliente'));
 
+// Borrado definitivo de un cliente y TODOS sus datos (usuarios, jornadas, requerido, sesiones, breaks):
+// las tablas cuelgan de tenants con ON DELETE CASCADE. No se puede deshacer, por eso exige:
+// que no sea el cliente original, que esté desactivado y que se confirme escribiendo su identificador.
+router.delete('/tenants/:id', handle(async (req, res) => {
+  if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: 'Cliente no encontrado' });
+  const confirmSlug = String(req.body?.confirmSlug || '').trim().toLowerCase();
+  const out = await withTx(async c => {
+    const { rows: [t] } = await c.query('SELECT id, name, slug, active FROM tenants WHERE id=$1 FOR UPDATE', [req.params.id]);
+    if (!t) return { status: 404, error: 'Cliente no encontrado' };
+    if (t.slug === config.defaultTenantSlug) return { status: 400, error: 'El cliente original (el del dominio base) no se puede borrar' };
+    if (t.active) return { status: 400, error: 'Primero desactivá el cliente; después se puede borrar' };
+    if (confirmSlug !== t.slug) return { status: 400, error: `Para confirmar, escribí el identificador del cliente ("${t.slug}")` };
+    const { rows: [n] } = await c.query(
+      `SELECT (SELECT COUNT(*) FROM users WHERE tenant_id=$1)::int AS users,
+              (SELECT COUNT(*) FROM sessions WHERE tenant_id=$1)::int AS sessions`, [t.id]);
+    await c.query('DELETE FROM tenants WHERE id=$1', [t.id]);
+    return { t, n };
+  });
+  if (out.error) return res.status(out.status).json({ error: out.error });
+  forgetAll();
+  console.log(`[plataforma] ${req.user.username} BORRÓ el cliente "${out.t.slug}" (${out.n.users} usuarios, ${out.n.sessions} sesiones)`);
+  res.json({ ok: true, deleted: { slug: out.t.slug, name: out.t.name, ...out.n } });
+}, 'Error al borrar el cliente'));
+
 // Logo del cliente: { dataUrl } con una imagen PNG, JPEG o WebP de hasta 500 KB
 router.put('/tenants/:id/logo', handle(async (req, res) => {
   if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: 'Cliente no encontrado' });

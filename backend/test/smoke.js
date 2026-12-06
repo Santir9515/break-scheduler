@@ -239,6 +239,30 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
     ok(r.status === 200, 'reactivado: vuelve a entrar');
     r = await call('PATCH', '/api/platform/tenants/no-es-uuid', pt, { active: false }); ok(r.status === 404, 'id inválido → 404');
 
+    console.log('Plataforma: borrar un cliente');
+    const def = (await call('GET', '/api/platform/tenants', pt)).data.find(t => t.isDefault);
+    r = await call('DELETE', `/api/platform/tenants/${def.id}`, pt, { confirmSlug: def.slug });
+    ok(r.status === 400 && /original/.test(r.data.error), 'el cliente original no se puede borrar');
+    r = await call('POST', '/api/platform/tenants', pt, { name: 'Para borrar', slug: 'borrar1', adminDni: 'sb', adminPassword: 'inicial1' });
+    const del = r.data.id;
+    r = await call('POST', '/api/auth/login', null, { dni: 'sb', password: 'inicial1' }, `borrar1.${D}`);
+    const delTok = (await call('POST', '/api/auth/change-password', r.data.token, { currentPassword: 'inicial1', newPassword: 'Propia-sb1' })).data.token;
+    r = await call('DELETE', `/api/platform/tenants/${del}`, sup, { confirmSlug: 'borrar1' }); ok(r.status === 401, 'un supervisor no borra clientes');
+    r = await call('DELETE', `/api/platform/tenants/${del}`, pt, { confirmSlug: 'borrar1' });
+    ok(r.status === 400 && /desactiv/.test(r.data.error), 'activo: no se puede borrar');
+    await call('PATCH', `/api/platform/tenants/${del}`, pt, { active: false });
+    r = await call('DELETE', `/api/platform/tenants/${del}`, pt, { confirmSlug: 'otro' });
+    ok(r.status === 400 && /borrar1/.test(r.data.error), 'sin escribir el identificador correcto no se borra');
+    r = await call('DELETE', `/api/platform/tenants/${del}`, pt, { confirmSlug: 'borrar1' });
+    ok(r.status === 200 && r.data.deleted.slug === 'borrar1' && r.data.deleted.users === 1, 'borrado definitivo con su conteo');
+    r = await call('GET', '/api/platform/tenants', pt); ok(!r.data.some(t => t.id === del), 'ya no figura en la lista');
+    r = await call('GET', '/api/auth/me', delTok); ok(r.status === 401, 'los tokens de sus usuarios dejan de servir');
+    r = await call('GET', '/api/tenant', null, null, `borrar1.${D}`); ok(r.status === 404, 'su subdominio ya no responde');
+    r = await call('POST', '/api/platform/tenants', pt, { name: 'Otra vez', slug: 'borrar1', adminDni: 'sb', adminPassword: 'inicial1' });
+    ok(r.status === 201, 'el identificador queda libre para reusar');
+    r = await call('DELETE', `/api/platform/tenants/${del}`, pt, { confirmSlug: 'borrar1' }); ok(r.status === 404, 'borrar de nuevo → 404');
+    r = await call('GET', '/api/users', sup); ok(r.status === 200 && r.data.length > 0, 'el resto de los clientes sigue intacto');
+
     console.log('Plataforma: administradores y contraseñas');
     r = await call('GET', '/api/platform/admins', pt);
     ok(r.status === 200 && r.data.length === 1 && r.data[0].isMe, 'lista de administradores');
