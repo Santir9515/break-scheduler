@@ -2,7 +2,7 @@
 const { query, withTx } = require('../db');
 const config = require('../config');
 const { todayISO, addDays, nowMins, t2m } = require('../lib/time');
-const { assignForSession, reassignPending, breakEvent, emitAssigned, reassignmentAlert, emitReassigned } = require('../lib/breakService');
+const { assignForSession, reassignPending, breakEvent, emitAssigned, reassignmentAlert, emitReassigned, missedAlert } = require('../lib/breakService');
 
 let running = false;
 
@@ -46,12 +46,18 @@ async function assignPending(io) {
     `SELECT s.id, s.tenant_id FROM sessions s
      LEFT JOIN breaks b ON b.session_id = s.id
      WHERE s.active = true AND s.day_date >= $1 AND b.id IS NULL AND s.lunch_mins > 0
+       AND s.break_missed_at IS NULL
        AND s.login_time <= NOW() - ($2 || ' minutes')::interval
      ORDER BY s.login_time`, [addDays(today, -1), String(config.assignDelayMins)]);
   for (const s of rows) {
     try {
-      const out = await withTx(c => assignForSession(c, s.tenant_id, s.id, { force: false }));
+      const out = await withTx(async c => {
+        const r = await assignForSession(c, s.tenant_id, s.id, { force: false });
+        if (r?.missed && r.firstTime) r.alert = await missedAlert(c, r);
+        return r;
+      });
       if (out?.created) emitAssigned(io, s.tenant_id, breakEvent(out.row));
+      if (out?.alert) emitReassigned(io, s.tenant_id, out.alert); // ya pasó su ventana: aviso al supervisor
     } catch (e) { console.error('[job] error asignando', s.id, e.message); }
   }
   if (rows.length) console.log(`[job] ${rows.length} break(s) revisados/asignados`);

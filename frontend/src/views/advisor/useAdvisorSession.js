@@ -59,7 +59,7 @@ export function useAdvisorSession(user,showToast) {
     const interval=setInterval(async ()=>{
       setTick(t=>t+1);
       const s=await syncSession();
-      if (!s||!s.active||s.breakAssigned||assigned.current) return;
+      if (!s||!s.active||s.breakAssigned||s.breakMissed||assigned.current) return;
       if ((Date.now()-new Date(s.loginTime))/60000<ASSIGN_AFTER_MINS) return;
       assigned.current=true;
       try {
@@ -71,7 +71,9 @@ export function useAdvisorSession(user,showToast) {
         showToast(`Tu almuerzo fue asignado: ${nb} — ${end}`);
         mailBreak(s,"Tu almuerzo fue asignado — Break Scheduler",
           `Tu almuerzo fue asignado.\n\nHorario: ${nb} — ${end} (${s.lunchMins} min)`,orgRef.current);
-      } catch {
+      } catch(err) {
+        // Ya pasó su ventana de almuerzo: el servidor marcó la sesión, no tiene sentido reintentar
+        if (err?.code==="BREAK_WINDOW_PASSED") { await syncSession(); return; }
         assigned.current=false; // reintenta en el próximo ciclo
       }
     },30000);

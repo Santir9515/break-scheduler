@@ -9,6 +9,9 @@ const isPlatformUrl = url => String(url||'').startsWith('/api/platform');
 
 const api = axios.create({ baseURL: API_URL, timeout: 30000 });
 
+// URL de un recurso que sirve la API ("/api/logos/..."): en desarrollo la API está en otro puerto
+export const apiAsset = path => (typeof path === 'string' && path.startsWith('/') ? API_URL + path : path);
+
 api.interceptors.request.use(cfg => {
   const token = localStorage.getItem(isPlatformUrl(cfg.url) ? PLATFORM_TOKEN : 'bsched_token');
   if (token) cfg.headers.Authorization = `Bearer ${token}`;

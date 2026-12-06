@@ -61,7 +61,13 @@ const saveBreak = async (client, s, tenantId, breakStart, reason) => {
   return rows[0];
 };
 
+// "Ahora" en la línea de tiempo de una sesión: minutos desde las 00:00 de su fecha (pasa de 1440 al día siguiente)
+const nowOn = (dayDate, today = todayISO(), nm = nowMins()) =>
+  nm + Math.round((Date.parse(today) - Date.parse(dayDate)) / 86400000) * 1440;
+
 // Asigna (o reasigna con force) el break de una sesión. Debe llamarse dentro de una transacción.
+// Nunca asigna un horario que ya pasó. Si no queda ninguno devuelve { missed: true }; si la sesión no
+// tenía break, la marca (break_missed_at) y firstTime dice si es la primera vez, para avisar una sola.
 const assignForSession = async (client, tenantId, sessionId, { force = false, reason = 'manual_supervisor' } = {}) => {
   await lock(client, tenantId);
   const { rows: [sess] } = await client.query(
@@ -75,8 +81,14 @@ const assignForSession = async (client, tenantId, sessionId, { force = false, re
     return { row: b, created: false };
   }
   const [reqMap, reqNext] = await requiredMapsFor(client, tenantId, me);
-  const bs = pickBreak(me.userId, me.start, me.end, me.lunchMins, relativeTo(all, me), reqMap, reqNext);
-  if (!bs) return null;
+  const bs = pickBreak(me.userId, me.start, me.end, me.lunchMins, relativeTo(all, me), reqMap, reqNext, nowOn(me.dayDate));
+  if (!bs) {
+    if (!me.lunchMins) return null;
+    if (me.breakStart) return { missed: true, firstTime: false, userId: me.userId, kept: true }; // queda el que tenía
+    const { rowCount } = await client.query(
+      'UPDATE sessions SET break_missed_at=NOW() WHERE id=$1 AND break_missed_at IS NULL', [sessionId]);
+    return { missed: true, firstTime: rowCount > 0, userId: me.userId, start: me.start, end: me.end };
+  }
   const row = await saveBreak(client, me, tenantId, bs, force ? reason : 'auto_assign');
   return { row, created: true, userId: me.userId };
 };
@@ -104,7 +116,7 @@ const reassignPending = async (client, tenantId, dateISO = todayISO()) => {
     if (!s.breakStart) continue;                       // sin break: lo asigna el job
     if (breakAlreadyStarted(s, s.dayDate, today, nm)) continue; // ya empezó o pasó
     const [reqMap, reqNext] = await requiredMapsFor(client, tenantId, s);
-    const nb = pickBreak(s.userId, s.start, s.end, s.lunchMins, relativeTo(all, s), reqMap, reqNext);
+    const nb = pickBreak(s.userId, s.start, s.end, s.lunchMins, relativeTo(all, s), reqMap, reqNext, nowOn(s.dayDate, today, nm));
     if (nb && nb !== s.breakStart) {
       const row = await saveBreak(client, s, tenantId, nb, 'auto_logout');
       s.breakStart = nb;
@@ -186,10 +198,19 @@ const reassignmentAlert = async (client, { reason, leavingUserIds, changed }) =>
   };
 };
 
+// Alerta para el supervisor: el asesor entró cuando ya había pasado toda su ventana de almuerzo
+const missedAlert = async (client, out) => {
+  const { rows: [u] } = await client.query('SELECT name FROM users WHERE id=$1', [out.userId]);
+  return {
+    id: crypto.randomUUID(), type: 'missed', timestamp: new Date().toISOString(),
+    name: u?.name || 'Asesor', start: out.start, end: out.end,
+  };
+};
+
 const emitReassigned = (io, tenantId, alert) => alert && io?.to(supervisorsRoom(tenantId)).emit('breaks:reassigned', alert);
 
 module.exports = {
   assignForSession, reassignPending, planDay, activeSessionsOf, requiredMap,
   breakEvent, emitAssigned, lock, advisoryLock,
-  supervisorsRoom, reassignmentAlert, emitReassigned, breakAlreadyStarted, relativeTo,
+  supervisorsRoom, reassignmentAlert, emitReassigned, breakAlreadyStarted, relativeTo, missedAlert, nowOn,
 };

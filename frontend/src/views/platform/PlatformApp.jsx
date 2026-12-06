@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { platformAPI } from "../../api";
+import { platformAPI, apiAsset } from "../../api";
 import { cardBox, card, btn, inp, tH, tD, tdEmpty, badge, headerBtn } from "../../theme";
 import { useToast } from "../../hooks/useToast";
 import Toast from "../../components/Toast";
@@ -148,7 +148,7 @@ function LogoCell({tenant,onChanged,showToast}) {
   return (
     <div className="flex items-center gap-2">
       {tenant.logoUrl
-        ?<img src={tenant.logoUrl} alt={`Logo de ${tenant.name}`} className="h-8 max-w-24 object-contain border border-line rounded bg-white p-0.5"/>
+        ?<img src={apiAsset(tenant.logoUrl)} alt={`Logo de ${tenant.name}`} className="h-8 max-w-24 object-contain border border-line rounded bg-white p-0.5"/>
         :<span className="text-[11px] text-faint">Sin logo</span>}
       <label htmlFor={id} className={`${btn("","sm")} ${busy?"opacity-70 pointer-events-none":""}`}>
         {busy?"Subiendo...":tenant.logoUrl?"Cambiar":"Subir logo"}

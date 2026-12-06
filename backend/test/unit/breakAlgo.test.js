@@ -143,3 +143,25 @@ test('pickBreak: después de medianoche usa el requerido del día siguiente', ()
   assert.equal(pickBreak('me', '22:00', '06:00', 40, [], hoy), '02:00'); // sin el del día siguiente: el anterior
 });
 
+// ── "Ahora": nunca un break en el pasado ──
+test('pickBreak: con notBefore no elige horarios que ya pasaron', () => {
+  // 08:00–17:00, 45 min: ventana 09:30–14:45. A las 11:10 el primer horario posible es 11:30
+  assert.equal(pickBreak('me', '08:00', '17:00', 45, [], {}, {}, t2m('11:10')), '11:30');
+  assert.equal(pickBreak('me', '08:00', '17:00', 45, [], {}, {}, t2m('09:00')), '09:30');
+});
+
+test('pickBreak: si ya pasó toda la ventana devuelve null', () => {
+  assert.equal(pickBreak('me', '08:00', '17:00', 45, [], {}, {}, t2m('16:42')), null);
+  assert.equal(pickBreak('me', '08:00', '17:00', 45, [], {}), '09:30'); // sin notBefore: como siempre
+});
+
+test('pickBreak: turno corto, el horario centrado ya pasó', () => {
+  assert.equal(pickBreak('me', '08:00', '11:00', 15, [], {}, {}, t2m('10:00')), null);
+  assert.equal(pickBreak('me', '08:00', '11:00', 15, [], {}, {}, t2m('09:00')), '09:30');
+});
+
+test('pickBreak: turno nocturno, "ahora" después de medianoche', () => {
+  // 22:00–06:00 visto a la 01:10 del día siguiente (1440 + 70)
+  assert.equal(pickBreak('me', '22:00', '06:00', 40, [], {}, {}, 1440 + t2m('01:10')), '01:30');
+});
+

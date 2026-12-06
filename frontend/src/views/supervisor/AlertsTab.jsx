@@ -28,13 +28,18 @@ export default function AlertsTab({alerts}) {
             <div key={a.id||i} className={`py-3 ${i<alerts.length-1?"border-b border-line":""}`}>
               <div className="flex justify-between mb-1">
                 <span className="text-[13px] font-semibold text-ink">
-                  {a.type==="reassignment"?"🔄 Break reasignado":"⚠ Alerta"}
+                  {a.type==="reassignment"?"🔄 Break reasignado":a.type==="missed"?"⚠ Sin horario de break":"⚠ Alerta"}
                 </span>
                 <span className="text-[11px] text-faint">{fmtClock(a.timestamp)}</span>
               </div>
               {a.type==="reassignment"&&(
                 <div className="text-[12px] text-muted">
                   <strong>{a.leaving}</strong> {WHY[a.reason]||"finalizó su sesión"}. Breaks reasignados: {a.changed?.map(c=>`${c.name} → ${c.breakStart}`).join(", ")}
+                </div>
+              )}
+              {a.type==="missed"&&(
+                <div className="text-[12px] text-muted">
+                  <strong>{a.name}</strong> (jornada {a.start}–{a.end}) entró cuando ya había pasado su ventana de almuerzo: no se le asignó break.
                 </div>
               )}
             </div>

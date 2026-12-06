@@ -27,6 +27,7 @@ export default function SupervisorView({auth,onLogout,onChangePassword}) {
   const [toast,showToast]=useToast();
   // Reasignaciones que no hizo este supervisor (cierre del asesor, de otro supervisor o automático por vencimiento)
   const onReassigned=useCallback(a=>{
+    if (a.type==="missed") return showToast(`${a.name}: ya pasó su horario de almuerzo, no se asignó break. Mirá Alertas.`,"warning");
     const quien=a.reason==="auto"?`Sesión vencida de ${a.leaving}`:a.leaving;
     showToast(`${quien}: ${a.changed.length} break(s) reasignados. Mirá Alertas.`,"warning");
   },[showToast]);
@@ -49,6 +50,8 @@ export default function SupervisorView({auth,onLogout,onChangePassword}) {
   // Finaliza la sesión; si el servidor reasignó breaks de otros, queda la alerta que arma el servidor
   // (la misma que llega por el socket: no se duplica)
   const endSession=useCallback(async sessionId=>{
+    const s=activeSessions.find(x=>x.id===sessionId);
+    if (!window.confirm(`¿Finalizar la sesión de ${s?.name||"este asesor"}? Los breaks pendientes del resto se van a recalcular.`)) return;
     try {
       const res=await sessionsAPI.end(sessionId);
       const changed=res?.changed||[];
@@ -58,7 +61,7 @@ export default function SupervisorView({auth,onLogout,onChangePassword}) {
     } catch(err) {
       showToast(err?.error||"No se pudo finalizar la sesión","error");
     }
-  },[syncData,showToast,setPendingAlerts]);
+  },[syncData,showToast,setPendingAlerts,activeSessions]);
 
   const tabs=[
     ["dashboard","Dashboard"],["sesiones",`Sesiones (${activeSessions.length})`],["asesores",`Asesores (${advisors.length})`],

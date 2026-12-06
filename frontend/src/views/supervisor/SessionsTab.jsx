@@ -15,9 +15,11 @@ function SessionRow({s,onReassign,onEnd}) {
       <td className={tD}>
         {s.breakAssigned&&s.breakStart
           ?<span className={`text-[12px] font-medium ${isOnBreak?"text-warning":"text-ink"}`}>{s.breakStart}–{breakEndOf(s.breakStart,s.lunchMins)}</span>
-          :<span className="text-[12px] text-faint">{minsLeft!=null?`~${minsLeft}m para asignar`:"Pendiente"}</span>}
+          :s.breakMissed
+            ?<span className="text-[12px] text-danger" title="Entró cuando ya había pasado su ventana de almuerzo">Sin horario posible</span>
+            :<span className="text-[12px] text-faint">{minsLeft!=null?`~${minsLeft}m para asignar`:"Pendiente"}</span>}
       </td>
-      <td className={tD}><span className={badge(isOnBreak?"warning":s.breakAssigned?"success":"info")}>{isOnBreak?"En almuerzo":s.breakAssigned?"Activo":"Esperando break"}</span></td>
+      <td className={tD}><span className={badge(isOnBreak?"warning":s.breakAssigned?"success":s.breakMissed?"danger":"info")}>{isOnBreak?"En almuerzo":s.breakAssigned?"Activo":s.breakMissed?"Sin break":"Esperando break"}</span></td>
       <td className={tD}>
         <div className="flex gap-1.5">
           <button onClick={()=>onReassign(s.id)} className={btn("","sm")}>Reasignar</button>

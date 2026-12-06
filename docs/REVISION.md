@@ -42,6 +42,7 @@ Alcance: `break-scheduler.jsx` (frontend, 2189 líneas, versión de la PC de San
 - Reasignación en turnos nocturnos: "¿el break ya empezó?" se mide sobre la línea de tiempo del turno (antes, a las 23:00 un break a la 01:30 parecía pasado y no se reasignaba; y después de medianoche se podía reasignar uno ya tomado).
 - README al día: plataforma para varios clientes, panel, pruebas y seguridad.
 - Turnos que cruzan días: el algoritmo mide todo en una línea de tiempo continua; cuenta las sesiones de ayer, hoy y mañana (el nocturno de ayer cubre la madrugada de hoy; uno de hoy 22–06 ya no parece presente a las 05:00 de hoy) y después de medianoche usa el requerido del día siguiente.
+- Pruebas en el navegador (datos inventados): ya no se asignan breaks en el pasado (si entró cuando ya pasó su ventana de almuerzo, la sesión queda "sin horario posible" y el supervisor recibe un aviso); "Finalizar" pide confirmación; los logos se ven aunque la API esté en otro puerto o subdominio.
 - CI con GitHub Actions: pruebas de backend y frontend, prueba de punta a punta e imágenes Docker en cada push.
 
 ## Pendiente (hoja de ruta)

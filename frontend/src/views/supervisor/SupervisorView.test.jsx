@@ -56,7 +56,17 @@ describe("Vista supervisor", () => {
     expect(screen.getByText("Sin exceso detectado ✓")).toBeInTheDocument();
   });
 
+  it("pide confirmación antes de finalizar una sesión", async () => {
+    const confirm=vi.spyOn(window,"confirm").mockReturnValue(false);
+    const {user}=await renderView();
+    await user.click(tab("Sesiones (2)"));
+    await user.click(within(screen.getByText("Asesor 1").closest("tr")).getByRole("button",{name:"Finalizar"}));
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/^¿Finalizar la sesión de Asesor 1\?/));
+    expect(sessionsAPI.end).not.toHaveBeenCalled();
+  });
+
   it("finaliza una sesión: avisa las reasignaciones y deja una alerta", async () => {
+    vi.spyOn(window,"confirm").mockReturnValue(true);
     const {user}=await renderView();
     await user.click(tab("Sesiones (2)"));
     await user.click(within(screen.getByText("Asesor 1").closest("tr")).getByRole("button",{name:"Finalizar"}));
@@ -69,6 +79,15 @@ describe("Vista supervisor", () => {
     fakeSocket.emit("breaks:reassigned",REASSIGN);
     expect(JSON.parse(localStorage.getItem("bsched_pending_alerts"))).toHaveLength(1);
     expect(screen.queryByText(/Mirá Alertas/)).not.toBeInTheDocument();
+  });
+
+  it("avisa cuando a un asesor no se le pudo asignar break (ya pasó su ventana)", async () => {
+    const {user}=await renderView();
+    fakeSocket.emit("breaks:reassigned",{id:"m1",type:"missed",timestamp:new Date().toISOString(),name:"Asesor 3",start:"08:00",end:"17:00"});
+    expect(await screen.findByText("Asesor 3: ya pasó su horario de almuerzo, no se asignó break. Mirá Alertas.")).toBeInTheDocument();
+    await user.click(tab("Alertas"));
+    expect(screen.getByText("⚠ Sin horario de break")).toBeInTheDocument();
+    expect(screen.getByText(/entró cuando ya había pasado su ventana de almuerzo/)).toBeInTheDocument();
   });
 
   it("avisa las reasignaciones automáticas (sesión vencida) que llegan por el socket", async () => {

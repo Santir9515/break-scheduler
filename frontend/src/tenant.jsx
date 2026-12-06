@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import { apiAsset } from "./api";
 
 // Organización del dominio actual ({ slug, name, logoUrl } o null): la resuelve Root y la usan
 // el login, el cambio de contraseña y los encabezados para mostrar la marca del cliente.
@@ -13,7 +14,7 @@ export function TenantMark({variant="page"}) {
   if (!t) return null;
   const header=variant==="header";
   if (t.logoUrl) return (
-    <img src={t.logoUrl} alt={t.name}
+    <img src={apiAsset(t.logoUrl)} alt={t.name}
       className={header?"h-7.5 max-w-40 object-contain bg-white rounded p-0.5":"h-12 max-w-60 object-contain rounded-md"}/>
   );
   return <span className={header?"text-[14px] font-semibold text-white":"text-[20px] font-semibold text-ink"}>{t.name}</span>;

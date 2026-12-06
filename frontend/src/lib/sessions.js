@@ -17,6 +17,7 @@ export const mapSession = s => ({
   breakStart:     s.break_start?.slice(0,5)||null,
   breakEnd:       s.break_end?.slice(0,5)||null,
   breakAssigned:  !!s.break_start,
+  breakMissed:    !s.break_start&&!!s.break_missed_at, // entró cuando ya había pasado su ventana de almuerzo
   // T12:00 evita que la zona horaria corra la fecha al día anterior
   day:            s.day_date?DAYS_ES[new Date(String(s.day_date).slice(0,10)+"T12:00:00").getDay()]:todayES(),
   supervisorName: s.supervisor_name,

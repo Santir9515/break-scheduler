@@ -79,6 +79,20 @@ describe("Vista asesor", () => {
     expect(window.open).not.toHaveBeenCalled(); // sin email no abre el correo
   });
 
+  it("si ya pasó su ventana de almuerzo no reintenta y lo explica", async () => {
+    // al montar y en el primer ciclo, todavía sin marca; después el servidor ya la marcó
+    sessionsAPI.me.mockResolvedValueOnce(apiSession(1,{login_time:minsAgo(40)}))
+      .mockResolvedValueOnce(apiSession(1,{login_time:minsAgo(40)}))
+      .mockResolvedValue(apiSession(1,{login_time:minsAgo(40),break_missed_at:new Date().toISOString()}));
+    breaksAPI.assign.mockRejectedValue({code:"BREAK_WINDOW_PASSED",error:"Ya pasó el horario posible de almuerzo"});
+    render(<AdvisorView auth={auth()} onLogout={vi.fn()}/>);
+    await screen.findByText("Tu jornada de hoy · lunes");
+    await act(()=>vi.advanceTimersByTimeAsync(30000));
+    expect(await screen.findByText("Sin horario de almuerzo para esta jornada")).toBeInTheDocument();
+    await act(()=>vi.advanceTimersByTimeAsync(90000));
+    expect(breaksAPI.assign).toHaveBeenCalledTimes(1); // no vuelve a pedirlo
+  });
+
   it("detecta una reasignación y muestra el aviso", async () => {
     sessionsAPI.me.mockResolvedValue(apiSession(1,{break_start:"13:00:00",break_end:"13:45:00"}));
     render(<AdvisorView auth={auth()} onLogout={vi.fn()}/>);

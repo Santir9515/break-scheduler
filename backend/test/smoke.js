@@ -126,7 +126,10 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
 
   const fl = await firstLogin('T101');
   const a2 = fl.token, a2id = fl.user.id;
-  r = await call('POST', '/api/sessions', a2, { actualStart: '10:00', actualEnd: '19:00' });
+  // Turno de 9 h que empezó hace 1 h: su ventana de almuerzo sigue abierta a cualquier hora del día
+  const nowMin = nowAR().getHours() * 60 + nowAR().getMinutes();
+  const t2 = (Math.floor(nowMin / 30) * 30 - 60 + 1440) % 1440;
+  r = await call('POST', '/api/sessions', a2, { actualStart: hhmm(t2), actualEnd: hhmm((t2 + 540) % 1440) });
   ok(r.status === 201, 'sesión con horario distinto al plan');
   const s2 = r.data.id;
   r = await call('POST', '/api/sessions', a2, { actualStart: 'xx', actualEnd: '19:00' });
@@ -150,6 +153,19 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
   ok(r.data.reassignment === undefined, 'al asesor no le llega el aviso con nombres de otros');
   r = await call('GET', '/api/sessions/me', a2); ok(r.data === null, 'sesión cerrada ya no figura activa');
   r = await call('GET', '/api/sessions', sup); ok(r.data.length === 1, 'queda 1 sesión activa');
+
+  // Entra cuando ya pasó toda su ventana de almuerzo (turno de 00:00 hasta ahora): no se asigna un horario vencido
+  if (nowMin >= 360) {
+    r = await call('POST', '/api/sessions', a2, { actualStart: '00:00', actualEnd: hhmm(Math.floor(nowMin / 30) * 30) });
+    const sLate = r.data.id;
+    r = await call('POST', `/api/breaks/assign/${sLate}`, a2);
+    ok(r.status === 409 && r.data.code === 'BREAK_WINDOW_PASSED', 'ventana de almuerzo vencida → 409, sin break en el pasado');
+    r = await call('GET', '/api/sessions/me', a2);
+    ok(r.data.break_start === null && r.data.break_missed_at, 'la sesión queda marcada sin horario de break');
+    r = await call('POST', `/api/breaks/assign/${sLate}`, sup);
+    ok(r.status === 409, 'tampoco lo asigna el supervisor');
+    await call('DELETE', `/api/sessions/${sLate}`, a2);
+  } else console.log('  (antes de las 06:00: se saltea la prueba de ventana vencida)');
 
   console.log('Usuarios');
   r = await call('POST', '/api/users', sup, { dni: 'T900', name: 'Nuevo', password: '123' }); ok(r.status === 400, 'contraseña corta rechazada');
@@ -216,6 +232,7 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
     const bytes = Buffer.from(await img.arrayBuffer());
     ok(img.status === 200 && img.headers.get('content-type') === 'image/png' && bytes.equals(Buffer.from(PNG, 'base64')), 'el logo se sirve tal cual, con su tipo');
     ok(/immutable/.test(img.headers.get('cache-control')), 'logo con caché larga (URL versionada)');
+    ok(img.headers.get('cross-origin-resource-policy') === 'same-site', 'el logo se puede mostrar desde otro subdominio o puerto del mismo sitio');
     r = await call('GET', '/api/platform/tenants', pt); ok(r.data.find(t => t.id === c2)?.logoUrl === logoUrl, 'el panel ve el logo');
     r = await call('DELETE', `/api/platform/tenants/${c2}/logo`, pt); ok(r.status === 200 && r.data.logoUrl === null, 'quitar logo');
     ok((await fetch(BASE + logoUrl)).status === 404, 'sin logo: 404');

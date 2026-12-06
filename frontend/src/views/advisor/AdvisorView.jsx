@@ -101,6 +101,11 @@ export default function AdvisorView({auth,onLogout,onChangePassword}) {
                 Horario optimizado para minimizar el impacto en la cobertura del equipo
               </div>
             </div>
+          ):session.breakMissed?(
+            <div className="text-center py-6">
+              <div className="text-[14px] font-semibold mb-1.5 text-ink">Sin horario de almuerzo para esta jornada</div>
+              <div className="text-[12px] text-muted">Entraste cuando ya había pasado el horario posible de tu almuerzo. Consultalo con tu supervisor.</div>
+            </div>
           ):(
             <BreakCountdown minsUntil={minsUntil} progress={progress}/>
           )}

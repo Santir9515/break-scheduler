@@ -39,18 +39,25 @@ const activeAt = (others, excludeUserId, t) => {
 
 // others: [{ userId, start, end, lunchMins, breakStart|null, offset? }]
 // reqMap: { "00:00": 4, ... } del día del turno; reqMapNext: el del día siguiente (para lo posterior a
-// medianoche; si no se pasa, se usa el mismo). Devuelve 'HH:MM' o null.
-const pickBreak = (userId, start, end, lunchMins, others, reqMap, reqMapNext = reqMap) => {
+// medianoche; si no se pasa, se usa el mismo). notBefore: minuto absoluto desde el que se puede
+// empezar (el "ahora" del asesor; null = sin límite, como al planificar otro día).
+// Devuelve 'HH:MM' o null (sin almuerzo, o ya pasó todo horario posible).
+const pickBreak = (userId, start, end, lunchMins, others, reqMap, reqMapNext = reqMap, notBefore = null) => {
   if (!lunchMins) return null;
   const sm = t2m(start);
   let em = t2m(end);
   if (em <= sm) em += 1440;
-  const earliest = sm + 90;
+  let earliest = sm + 90;
   const latest = em - lunchMins - 90;
 
   if (earliest > latest) {
-    const c = Math.round((sm + em - lunchMins) / 2 / 30) * 30;
-    return m2t(Math.max(sm + 90, Math.min(c, em - lunchMins - 90)));
+    // Turno corto: el break queda centrado entre los márgenes, si todavía no pasó
+    const c = Math.max(sm + 90, Math.min(Math.round((sm + em - lunchMins) / 2 / 30) * 30, em - lunchMins - 90));
+    return notBefore != null && c < notBefore ? null : m2t(c);
+  }
+  if (notBefore != null) {
+    earliest = Math.max(earliest, Math.ceil(notBefore / 30) * 30);
+    if (earliest > latest) return null; // la ventana de almuerzo ya pasó
   }
 
   const cache = new Map(); // presentes por intervalo absoluto

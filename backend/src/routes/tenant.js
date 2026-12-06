@@ -37,6 +37,9 @@ router.get('/logos/:id', handle(async (req, res) => {
   if (!t) return res.status(404).end();
   res.set('Cache-Control', 'public, max-age=31536000, immutable');
   res.set('Content-Security-Policy', "default-src 'none'");
+  // helmet pone same-origin; same-site deja mostrarlo desde otro puerto o subdominio del mismo dominio
+  // (en desarrollo la API está en otro puerto; el panel admin.<dominio> muestra logos de los clientes)
+  res.set('Cross-Origin-Resource-Policy', 'same-site');
   res.type(t.logo_type).send(t.logo);
 }, 'Error al obtener el logo'));
 
