@@ -5,7 +5,7 @@ export const DAY_NAMES = ["lunes","martes","miércoles","jueves","viernes","sáb
 
 // Normaliza un texto para compararlo: minúsculas, sin tildes y solo letras
 export const normKey = s => String(s ?? "").trim().toLowerCase()
-  .normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z]/g,"");
+  .normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z]/g,"");
 
 const DAY_BY_KEY = {
   lunes:"lunes", martes:"martes", miercoles:"miércoles", jueves:"jueves",
@@ -108,4 +108,60 @@ export const parseRequiredRows = rows => {
     }
   }
   return { required, errors };
+};
+
+// Formato "una hoja por día" (LUNES…DOMINGO). En cada hoja, desde la fila 2:
+// A nombre · B entrada · C salida · D legajo · E contraseña · F email · G supervisor.
+// Un asesor sin horario en una hoja, o que no figura en ella, queda de franco ese día.
+// sheets: [{ name, rows }]. Devuelve { advisors, schedules, loadedDays }.
+const parseTimeCell = v => {
+  if (v===null||v===undefined||v==="") return null;
+  const str=String(v).trim();
+  if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(str)) {
+    const parts=str.split(":");
+    return `${pad2(parseInt(parts[0]))}:${parts[1]}`;
+  }
+  const num=parseFloat(str);
+  if (!isNaN(num)&&num>=0&&num<1) { const m=Math.round(num*1440)%1440; return `${pad2(Math.floor(m/60))}:${pad2(m%60)}`; } // fracción de día de Excel
+  if (!isNaN(num)&&num>=0&&num<24) return `${pad2(Math.floor(num))}:00`;
+  return null;
+};
+
+export const parseDaySheets = sheets => {
+  const advByDni={}, weeklyByDni={};
+  const loadedDays=sheets.map(s=>resolveDay(s.name)).filter(Boolean);
+
+  for (const {name:sheetName,rows} of sheets) {
+    const dayKey=resolveDay(sheetName);
+    if (!dayKey) continue; // hojas que no son días (LEEME, etc.)
+    for (let i=1;i<rows.length;i++) {
+      const row=rows[i]; if (!row||!row[0]) continue;
+      const name=String(row[0]).trim(); if (!name) continue;
+      const s=parseTimeCell(row[1]), en=parseTimeCell(row[2]);
+      const dni=String(row[3]||`auto_${Date.now()}_${i}`).trim();
+      const email=String(row[5]||"").trim();
+      const supervisor=String(row[6]||"").trim();
+      if (!advByDni[dni]) {
+        // contraseña vacía: el servidor usa DEFAULT_ADVISOR_PASSWORD
+        advByDni[dni]={dni,name,password:String(row[4]||"").trim(),email,supervisorName:supervisor};
+      } else {
+        if (email) advByDni[dni].email=email;
+        if (supervisor) advByDni[dni].supervisorName=supervisor;
+      }
+      (weeklyByDni[dni] ||= {})[dayKey]=s&&en?{start:s,end:en}:"OFF";
+    }
+  }
+
+  // Días cargados en los que el asesor no figura → franco
+  for (const dni of Object.keys(advByDni))
+    for (const day of loadedDays) if (!(day in weeklyByDni[dni])) weeklyByDni[dni][day]="OFF";
+
+  const schedules=[];
+  for (const [dni,days] of Object.entries(weeklyByDni))
+    for (const [dayName,sch] of Object.entries(days))
+      schedules.push(sch==="OFF"
+        ? {dni,dayName,isOff:true,startTime:null,endTime:null}
+        : {dni,dayName,isOff:false,startTime:sch.start,endTime:sch.end});
+
+  return {advisors:Object.values(advByDni),schedules,loadedDays};
 };

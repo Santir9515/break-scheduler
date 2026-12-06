@@ -1,10 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import * as XLSX from 'xlsx';
 import App from './App.jsx';
-
-// El código de importación/exportación usa window.XLSX (instalado por npm, sin CDN en runtime)
-window.XLSX = XLSX;
 
 class ErrorBoundary extends React.Component {
   state = { error: null };
