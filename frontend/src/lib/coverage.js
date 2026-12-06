@@ -82,7 +82,7 @@ export const computeCoverage = ({activeSessions,advisors,weekly,selectedDay,reqF
 // Intervalos por debajo del 100%
 export const deficitIntervals = rows => rows.filter(d=>d.compliance!=null&&d.compliance<100&&d.required>0);
 
-// Intervalos sobre el 110%: Claro paga hasta 110%, lo que sobra penaliza.
+// Intervalos sobre el 110%: el cliente paga hasta el 110%, lo que sobra penaliza.
 // Se pueden desconectar los que excedan ceil(requerido × 1.1), sin bajar nunca del 100%.
 export const excessIntervals = rows => rows
   .filter(d=>d.compliance!=null&&d.compliance>110&&d.required>0)

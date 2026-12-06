@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, waitFor } from "@testing-library/react";
 import AdvisorView from "./AdvisorView";
+import { TenantProvider } from "../../tenant";
 import { sessionsAPI, breaksAPI, fakeSocket } from "../../api";
 import { apiSession } from "../../test/helpers";
 
@@ -51,6 +52,19 @@ describe("Vista asesor", () => {
     expect(await screen.findByText("Tu almuerzo fue asignado: 13:30 — 14:15")).toBeInTheDocument();
     expect(metric("Inicio")).toBe("13:30");
     expect(window.open).toHaveBeenCalledWith(expect.stringMatching(/^mailto:dana@x\.com\?subject=Tu%20almuerzo%20fue%20asignado/),"_blank");
+    expect(decodeURIComponent(window.open.mock.calls[0][0])).not.toMatch(/VN Global/); // sin firma fija de otra empresa
+  });
+
+  it("firma el correo con la organización del dominio", async () => {
+    sessionsAPI.me.mockResolvedValue(apiSession(1,{login_time:minsAgo(31)}));
+    breaksAPI.assign.mockResolvedValue({break_start:"13:30:00",break_end:"14:15:00"});
+    render(<TenantProvider value={{slug:"c2",name:"Cliente Dos",logoUrl:null}}>
+      <AdvisorView auth={auth({email:"dana@x.com"})} onLogout={vi.fn()}/>
+    </TenantProvider>);
+    await screen.findByText("Tu jornada de hoy · lunes");
+    await act(()=>vi.advanceTimersByTimeAsync(30000));
+    await vi.waitFor(()=>expect(window.open).toHaveBeenCalled());
+    expect(decodeURIComponent(window.open.mock.calls[0][0])).toMatch(/Break Scheduler · Cliente Dos$/);
   });
 
   it("si la asignación falla la reintenta en el ciclo siguiente", async () => {

@@ -60,7 +60,7 @@ export default function DashboardTab({weekly,selectedDay,onSelectDay,coverage,ac
       <div className={`${card} mb-6`}>
         <div className="text-[14px] font-semibold mb-4 text-ink">Curva de cumplimiento — {selectedDay}</div>
         {chartData.length===0
-          ?<div className="text-center text-faint py-12 text-[13px]">Cargá el requerido de Claro en Configuración para ver la curva</div>
+          ?<div className="text-center text-faint py-12 text-[13px]">Cargá el requerido en Configuración para ver la curva</div>
           :<ComplianceChart data={chartData} isViewingToday={isViewingToday} showPlanned={isViewingToday&&hasWeekly}/>}
       </div>
 

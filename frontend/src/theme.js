@@ -1,4 +1,4 @@
-// Clases de Tailwind compartidas (tema VN Global; la paleta está en index.css)
+// Clases de Tailwind compartidas (la paleta está en index.css)
 
 // Colores en hexadecimal: solo para lo que no acepta clases (gráficos de Recharts y SVG)
 export const C = {

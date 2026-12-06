@@ -92,7 +92,7 @@ export default function PlannedBreaks({date,onDateChange,showToast}) {
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         <div>
           <div className="text-[15px] font-semibold text-ink mb-1">Breaks planificados</div>
-          <div className="text-[12px] text-muted">Calculados en base a las jornadas programadas y el requerido de Claro.</div>
+          <div className="text-[12px] text-muted">Calculados en base a las jornadas programadas y el requerido del cliente.</div>
         </div>
         <div className="flex gap-2 items-center flex-wrap">
           {sorted.length>0&&(

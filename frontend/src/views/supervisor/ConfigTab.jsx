@@ -53,7 +53,7 @@ export default function ConfigTab({required,syncData,showToast}) {
       } else {
         try {
           await schedulesAPI.requiredBulk(result);
-          showToast(`Requerido Claro guardado (${dias.length} días)`);
+          showToast(`Requerido guardado (${dias.length} días)`);
         } catch(apiErr) {
           showToast(apiErr?.error||"No se pudo guardar el requerido en el servidor","error");
         }
@@ -87,10 +87,10 @@ export default function ConfigTab({required,syncData,showToast}) {
     <div>
       <div className="grid grid-cols-2 gap-4">
         <div className={card}>
-          <div className={title}>Requerido Claro</div>
+          <div className={title}>Requerido del cliente</div>
           <div className={help}>Excel con requerido por intervalo (columnas H0000-H2330). El valor × 2 = asesores requeridos.</div>
-          <UploadButton id="claro-upload" onChange={onRequiredUpload} variant={required?"":"yellow"}>
-            {required?"✓ Requerido cargado — Actualizar":"📂 Cargar Excel Claro"}
+          <UploadButton id="requerido-upload" onChange={onRequiredUpload} variant={required?"":"yellow"}>
+            {required?"✓ Requerido cargado — Actualizar":"📂 Cargar Excel de requerido"}
           </UploadButton>
           {required&&<div className="mt-2 text-[11px] text-faint">Días: {Object.keys(required).join(", ")}</div>}
         </div>

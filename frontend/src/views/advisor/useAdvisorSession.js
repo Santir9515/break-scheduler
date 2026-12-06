@@ -2,19 +2,22 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { sessionsAPI, breaksAPI, getSocket } from "../../api";
 import { mapSession } from "../../lib/sessions";
 import { todayES, breakEndOf } from "../../lib/time";
+import { useTenant } from "../../tenant";
 
 const ASSIGN_AFTER_MINS = 30;
 
-// Abre el cliente de correo del asesor con el aviso del break
-const mailBreak = (s,subject,text) => {
+// Abre el cliente de correo del asesor con el aviso del break (firma: la app y su organización)
+const mailBreak = (s,subject,text,orgName) => {
   if (!s.email) return;
-  const body=`Hola ${s.name},\n\n${text}\n\nBreak Scheduler · VN Global`;
+  const body=`Hola ${s.name},\n\n${text}\n\nBreak Scheduler${orgName?` · ${orgName}`:""}`;
   window.open(`mailto:${s.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,"_blank");
 };
 
 // Sesión del asesor: se sincroniza cada 30 s y por socket. A los 30 min del login,
 // si todavía no tiene break, se lo pide al servidor. Detecta reasignaciones para avisar.
 export function useAdvisorSession(user,showToast) {
+  const orgRef=useRef(); // nombre de la organización para firmar los correos (sin re-suscribir efectos)
+  orgRef.current=useTenant()?.name;
   const [session,setSession]=useState(null);
   const [tick,setTick]=useState(0);
   const [reassigned,setReassigned]=useState(false);
@@ -30,7 +33,7 @@ export function useAdvisorSession(user,showToast) {
       if (prevBreak.current!==undefined && s.breakStart!==prevBreak.current && s.breakStart!==null) {
         setReassigned(true);
         mailBreak(s,"Tu almuerzo fue reasignado — Break Scheduler",
-          `Tu almuerzo fue reasignado.\n\nNuevo horario: ${s.breakStart} — ${s.breakEnd||breakEndOf(s.breakStart,s.lunchMins)}`);
+          `Tu almuerzo fue reasignado.\n\nNuevo horario: ${s.breakStart} — ${s.breakEnd||breakEndOf(s.breakStart,s.lunchMins)}`,orgRef.current);
       }
       prevBreak.current=s.breakStart;
       setSession(s);
@@ -67,7 +70,7 @@ export function useAdvisorSession(user,showToast) {
         setSession(prev=>({...prev,breakStart:nb,breakEnd:end,breakAssigned:true}));
         showToast(`Tu almuerzo fue asignado: ${nb} — ${end}`);
         mailBreak(s,"Tu almuerzo fue asignado — Break Scheduler",
-          `Tu almuerzo fue asignado.\n\nHorario: ${nb} — ${end} (${s.lunchMins} min)`);
+          `Tu almuerzo fue asignado.\n\nHorario: ${nb} — ${end} (${s.lunchMins} min)`,orgRef.current);
       } catch {
         assigned.current=false; // reintenta en el próximo ciclo
       }

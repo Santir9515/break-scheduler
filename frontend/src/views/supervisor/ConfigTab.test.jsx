@@ -72,10 +72,10 @@ describe("Configuración · carga de jornadas", () => {
 });
 
 describe("Configuración · requerido", () => {
-  it("carga el requerido de Claro y lo guarda", async () => {
+  it("carga el requerido del cliente y lo guarda", async () => {
     renderTab();
-    await upload("📂 Cargar Excel Claro",xlsxFile({Hoja1:[["Periodo","Día",...IVS],["2026","lunes",...IVS.map(()=>1.5)],["2026","domingo",...IVS.map(()=>0)]]}));
-    await waitFor(()=>expect(showToast).toHaveBeenCalledWith("Requerido Claro guardado (2 días)"));
+    await upload("📂 Cargar Excel de requerido",xlsxFile({Hoja1:[["Periodo","Día",...IVS],["2026","lunes",...IVS.map(()=>1.5)],["2026","domingo",...IVS.map(()=>0)]]}));
+    await waitFor(()=>expect(showToast).toHaveBeenCalledWith("Requerido guardado (2 días)"));
     const sent=schedulesAPI.requiredBulk.mock.calls[0][0];
     expect(sent.lunes["10:30"]).toBe(3);
     expect(sent.domingo["10:30"]).toBe(0);
@@ -89,7 +89,7 @@ describe("Configuración · requerido", () => {
 
   it("rechaza un requerido sin días reconocibles", async () => {
     renderTab();
-    await upload("📂 Cargar Excel Claro",xlsxFile({Datos:[["Periodo","Día",...IVS],["2026","feriado",...IVS.map(()=>1)]]}));
+    await upload("📂 Cargar Excel de requerido",xlsxFile({Datos:[["Periodo","Día",...IVS],["2026","feriado",...IVS.map(()=>1)]]}));
     await waitFor(()=>expect(showToast).toHaveBeenCalledWith('No se cargó el requerido: Fila 2: día no reconocido "feriado"',"error"));
     expect(schedulesAPI.requiredBulk).not.toHaveBeenCalled();
   });
