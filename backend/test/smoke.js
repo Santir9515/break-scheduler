@@ -22,6 +22,20 @@ const firstLogin = async (dni, pwd = 'claro123') => {
   const r2 = await call('POST', '/api/auth/change-password', r1.data.token, { currentPassword: pwd, newPassword: `Nueva-${dni}` });
   return { login: r1, token: r2.data.token, user: r2.data.user };
 };
+const { io: ioClient } = require('socket.io-client');
+// Socket autenticado; espera a que conecte (o falla con el motivo)
+const connectSocket = token => new Promise((resolve, reject) => {
+  const sk = ioClient(BASE, { auth: { token }, transports: ['websocket'], reconnection: false });
+  sk.on('connect', () => resolve(sk));
+  sk.on('connect_error', e => { sk.close(); reject(e); });
+});
+// Primer evento `ev` recibido en `ms` milisegundos, o null
+const nextEvent = (sk, ev, ms = 4000) => new Promise(resolve => {
+  const t = setTimeout(() => { sk.off(ev, on); resolve(null); }, ms);
+  const on = data => { clearTimeout(t); resolve(data); };
+  sk.once(ev, on);
+});
+const hhmm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Argentina/Buenos_Aires' }));
 
 (async () => {
@@ -262,6 +276,64 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
     ok(r.status === 201, 'el identificador queda libre para reusar');
     r = await call('DELETE', `/api/platform/tenants/${del}`, pt, { confirmSlug: 'borrar1' }); ok(r.status === 404, 'borrar de nuevo → 404');
     r = await call('GET', '/api/users', sup); ok(r.status === 200 && r.data.length > 0, 'el resto de los clientes sigue intacto');
+
+    // Aviso de reasignación por el socket, en un cliente aparte. Escenario determinístico: requerido 1 en
+    // todo el día y dos asesores con el mismo turno (empieza 1 h antes de ahora, dura 5 h, almuerzo 25 min).
+    // A recibe el primer horario libre (E) y B el siguiente (E+30) para no dejar el intervalo en 0.
+    // Al cerrar A, B pasa a E: eso tiene que avisarse solo a los supervisores de ese cliente.
+    const nowM = nowAR().getHours() * 60 + nowAR().getMinutes();
+    const S = Math.floor(nowM / 30) * 30 - 60;
+    if (S < 0 || S + 300 >= 1440) {
+      console.log('  (fuera de 01:00–20:00: se saltea el aviso por socket, el turno de prueba cruzaría la medianoche)');
+    } else {
+      console.log('Aviso de reasignación por el socket');
+      const H = `sockets.${D}`;
+      await call('POST', '/api/platform/tenants', pt, { name: 'Sockets', slug: 'sockets', adminDni: 'ssup', adminName: 'Sup Sockets', adminPassword: 'inicial1' });
+      const first = async (dni, pwd) => {
+        const l = await call('POST', '/api/auth/login', null, { dni, password: pwd }, H);
+        return (await call('POST', '/api/auth/change-password', l.data.token, { currentPassword: pwd, newPassword: `Propia-${dni}` })).data;
+      };
+      const ssup = (await first('ssup', 'inicial1')).token;
+      const today = DAYS[nowAR().getDay()];
+      const req1 = Object.fromEntries(Array.from({ length: 48 }, (_, i) => [hhmm(i * 30), 1]));
+      r = await call('POST', '/api/schedules/required/bulk', ssup, { required: { [today]: req1 } });
+      ok(r.status === 200, 'requerido 1 en todo el día');
+      for (const [dni, name] of [['sa', 'Ana Socket'], ['sb', 'Beto Socket']]) {
+        await call('POST', '/api/users', ssup, { dni, name, password: 'inicial1' });
+      }
+      const A = await first('sa', 'inicial1'), B = await first('sb', 'inicial1');
+      const turno = { actualStart: hhmm(S), actualEnd: hhmm(S + 300) };
+      const sA = (await call('POST', '/api/sessions', A.token, turno)).data.id;
+      const bA = (await call('POST', `/api/breaks/assign/${sA}`, A.token)).data.break_start?.slice(0, 5);
+      const sB = (await call('POST', '/api/sessions', B.token, turno)).data.id;
+      const bB = (await call('POST', `/api/breaks/assign/${sB}`, B.token)).data.break_start?.slice(0, 5);
+      ok(bA === hhmm(S + 90) && bB === hhmm(S + 120), `breaks iniciales A ${bA}, B ${bB} (esperado ${hhmm(S + 90)} y ${hhmm(S + 120)})`);
+
+      const supSk = await connectSocket(ssup);
+      const advSk = await connectSocket(B.token);
+      const otherSupSk = await connectSocket(sup); // supervisor de OTRO cliente
+      ok(await connectSocket(pt).then(sk => { sk.close(); return false; }, () => true), 'el token del panel no conecta al socket');
+      const got = nextEvent(supSk, 'breaks:reassigned');
+      const advGot = nextEvent(advSk, 'breaks:reassigned', 1500);
+      const otherGot = nextEvent(otherSupSk, 'breaks:reassigned', 1500);
+      const advAssigned = nextEvent(advSk, 'break:assigned');
+      r = await call('DELETE', `/api/sessions/${sA}`, ssup);
+      ok(r.status === 200 && r.data.reassignment?.reason === 'supervisor', 'el supervisor cierra la sesión de A y la respuesta trae el aviso');
+      const ev = await got;
+      ok(ev?.type === 'reassignment' && ev.reason === 'supervisor' && ev.leaving === 'Ana Socket', 'el supervisor recibe el aviso por el socket');
+      ok(ev?.changed?.length === 1 && ev.changed[0].name === 'Beto Socket' && ev.changed[0].breakStart === hhmm(S + 90),
+        `el aviso dice que el break de B pasó a ${hhmm(S + 90)}`);
+      ok(ev?.id === r.data.reassignment?.id, 'el aviso del socket y el de la respuesta son el mismo (no se duplica)');
+      ok((await advAssigned)?.breakStart === hhmm(S + 90), 'el asesor recibe su break nuevo (break:assigned)');
+      ok((await advGot) === null, 'el asesor NO recibe el aviso con nombres de otros');
+      ok((await otherGot) === null, 'el supervisor de otro cliente NO recibe el aviso');
+
+      // Cierre del propio asesor (reason logout): B se va y no hay a quién reasignar → sin aviso
+      const none = nextEvent(supSk, 'breaks:reassigned', 1500);
+      r = await call('DELETE', `/api/sessions/${sB}`, B.token);
+      ok(r.status === 200 && r.data.reassignment === undefined && (await none) === null, 'sin breaks movidos no hay aviso');
+      [supSk, advSk, otherSupSk].forEach(sk => sk.close());
+    }
 
     console.log('Plataforma: administradores y contraseñas');
     r = await call('GET', '/api/platform/admins', pt);

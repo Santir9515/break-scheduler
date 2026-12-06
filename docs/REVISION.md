@@ -38,8 +38,9 @@ Alcance: `break-scheduler.jsx` (frontend, 2189 líneas, versión de la PC de San
 - Marca por cliente: cada organización sube su logo desde el panel (sin logo se muestra su nombre); ya no hay logos fijos.
 - "Mi contraseña" para supervisores y asesores: cambian su contraseña cuando quieren, sin perder la vista ni la jornada; las sesiones en otros dispositivos se cierran.
 - Borrar un cliente desde el panel (con todos sus datos): solo si está desactivado, nunca el original, y escribiendo su identificador para confirmar.
+- Prueba de punta a punta del aviso de reasignaciones por el socket: llega al supervisor del cliente, no al asesor ni a otros clientes (escenario determinístico; se saltea entre las 20:00 y la 01:00, cuando el turno de prueba cruzaría la medianoche).
 - CI con GitHub Actions: pruebas de backend y frontend, prueba de punta a punta e imágenes Docker en cada push.
 
 ## Pendiente (hoja de ruta)
-- Prueba de punta a punta del aviso de reasignaciones por el socket (que llegue solo a los supervisores); hoy está cubierto con pruebas unitarias.
+- Turnos nocturnos: al reasignar, un break posterior a la medianoche se toma como "ya pasado" (compara solo la hora: a las 23:00, un break a la 01:30 parece anterior) y no se reasigna.
 - README: la descripción todavía presenta el proyecto como "VN Global × Claro"; actualizarla a plataforma para varios clientes.
