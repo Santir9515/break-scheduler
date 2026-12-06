@@ -36,30 +36,31 @@ export default function AdvisorView({auth,onLogout,onChangePassword}) {
       {toast&&<Toast msg={toast.msg} type={toast.type}/>}
       {reassigned&&<BreakReassignedModal session={session} onClose={closeReassigned}/>}
 
-      <div className="bg-ink text-white flex items-center justify-between py-3.5 px-5">
-        <div className="flex items-center gap-3.5">
+      {/* Encabezado: en el celular va en dos filas (marca y hora / asesor y botones); desde 640 px, en una */}
+      <div className="bg-ink text-white flex flex-wrap items-center gap-x-4 gap-y-2.5 py-3 px-4 sm:py-3.5 sm:px-5">
+        <div className="flex items-center gap-3.5 min-w-0">
           <Brand/>
         </div>
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2.5">
-            <div className="size-8.5 rounded-full bg-yellow flex items-center justify-center text-[12px] font-semibold text-ink">
-              {session.name.split(" ").map(n=>n[0]).slice(0,2).join("")}
-            </div>
-            <div>
-              <div className="font-medium text-[13px]">{session.name}</div>
-              <div className="text-[11px] text-white/60">Legajo {session.dni}</div>
-            </div>
+        <div className="text-right ml-auto sm:order-3 sm:ml-0">
+          <div className="text-[18px] font-semibold text-yellow leading-tight">{fmtClock(new Date())}</div>
+          <div className="text-[11px] text-white/60">Login: {fmtClock(session.loginTime)}</div>
+        </div>
+        <div className="flex items-center gap-2.5 min-w-0 order-3 sm:order-2 sm:ml-auto">
+          <div className="size-8.5 shrink-0 rounded-full bg-yellow flex items-center justify-center text-[12px] font-semibold text-ink">
+            {session.name.split(" ").map(n=>n[0]).slice(0,2).join("")}
           </div>
-          <div className="text-right">
-            <div className="text-[18px] font-semibold text-yellow">{fmtClock(new Date())}</div>
-            <div className="text-[11px] text-white/60">Login: {fmtClock(session.loginTime)}</div>
+          <div className="min-w-0">
+            <div className="font-medium text-[13px] truncate">{session.name}</div>
+            <div className="text-[11px] text-white/60">Legajo {session.dni}</div>
           </div>
-          {onChangePassword&&<button onClick={onChangePassword} className={headerBtn}>Mi contraseña</button>}
-          <button onClick={onLogout} className={headerBtn}>Cerrar sesión</button>
+        </div>
+        <div className="flex gap-2 order-4 ml-auto">
+          {onChangePassword&&<button onClick={onChangePassword} className={`${headerBtn} whitespace-nowrap`}>Mi contraseña</button>}
+          <button onClick={onLogout} className={`${headerBtn} whitespace-nowrap`}>Cerrar sesión</button>
         </div>
       </div>
 
-      <div className="flex-1 p-5 max-w-[620px] mx-auto w-full">
+      <div className="flex-1 p-4 sm:p-5 max-w-[620px] mx-auto w-full">
         {isOnBreak&&(
           <div className={`${banner} bg-success-bg border-success-line`}>
             <div className="text-[16px] font-semibold text-success mb-1">Es hora de tu almuerzo 🍽️</div>
