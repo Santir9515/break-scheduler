@@ -20,6 +20,8 @@ export const capitalize = s => s.charAt(0).toUpperCase()+s.slice(1);
 // Hora local "HH:MM" de una fecha
 export const fmtClock = d => new Date(d).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"});
 
-// "YYYY-MM-DD" de mañana (por defecto de la planificación). Ojo: toISOString usa UTC,
-// así que después de las 21:00 (Argentina) devuelve pasado mañana.
-export const tomorrowISO = () => { const d=new Date(); d.setDate(d.getDate()+1); return d.toISOString().slice(0,10); };
+// "YYYY-MM-DD" de una fecha en hora local (toISOString usaría UTC y correría el día después de las 21:00)
+export const localISODate = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+
+// Mañana en hora local (por defecto de la planificación)
+export const tomorrowISO = () => { const d=new Date(); d.setDate(d.getDate()+1); return localISODate(d); };
