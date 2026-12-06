@@ -4,6 +4,7 @@ const path = require('path');
 const bcrypt = require('bcryptjs');
 const config = require('../src/config');
 const { pool } = require('../src/db');
+const { PLATFORM_MIN_PWD } = require('../src/lib/passwords');
 
 const dir = path.join(__dirname, '..', 'migrations');
 
@@ -61,7 +62,7 @@ async function main() {
   const pa = await pool.query('SELECT 1 FROM platform_admins LIMIT 1');
   const paPwd = process.env.PLATFORM_ADMIN_PASSWORD;
   if (!pa.rowCount && paPwd) {
-    if (paPwd.length < 10 || (config.isProd && paPwd.includes('cambiar_esto'))) {
+    if (paPwd.length < PLATFORM_MIN_PWD || (config.isProd && paPwd.includes('cambiar_esto'))) {
       throw new Error('PLATFORM_ADMIN_PASSWORD debe tener al menos 10 caracteres y no ser el valor de ejemplo');
     }
     const user = (process.env.PLATFORM_ADMIN_USER || 'admin').trim().toLowerCase();

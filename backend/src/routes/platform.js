@@ -1,17 +1,25 @@
-// Panel de la plataforma: alta, listado y activación de clientes (tenants)
+// Panel de la plataforma: clientes (tenants) y administradores de la plataforma
 const router = require('express').Router();
 const bcrypt = require('bcryptjs');
 const { query, withTx } = require('../db');
 const config = require('../config');
 const { signToken, authenticatePlatform } = require('../middleware/auth');
 const { handle } = require('../middleware/handle');
-const { hashPwd, isShortPwd, SHORT_PWD } = require('../lib/passwords');
+const { hashPwd, isShortPwd, SHORT_PWD, PLATFORM_MIN_PWD, shortMsg, newPasswordProblem } = require('../lib/passwords');
 const { slugProblem, PLATFORM_LABEL } = require('../lib/tenantHost');
 const { forgetTenant } = require('../lib/tenantStatus');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const DUMMY = bcrypt.hashSync('dummy-password', 10);
+const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,49}$/;
+// Mientras tenga que cambiar la contraseña, solo puede hacer esto
+const ALLOWED_BEFORE_CHANGE = ['/me', '/change-password'];
+
+const publicAdmin = a => ({ id: a.id, username: a.username, name: a.name, mustChangePassword: !!a.must_change_password });
+// pv: marca del último cambio de contraseña; si no coincide con la base, el token es anterior al cambio
+const passwordVersion = a => a.password_changed_at.getTime();
+const tokenFor = a => signToken({ id: a.id, username: a.username, name: a.name, role: 'platform', pv: passwordVersion(a) });
 
 // Dirección por la que entra cada cliente (el original, por el dominio base)
 const urlOf = slug => `https://${slug === config.defaultTenantSlug ? '' : `${slug}.`}${config.baseDomain}`;
@@ -25,13 +33,100 @@ router.post('/login', handle(async (req, res) => {
     'SELECT * FROM platform_admins WHERE username=$1 AND active=true', [username.trim().toLowerCase()]);
   const ok = await bcrypt.compare(password, a ? a.password_hash : DUMMY);
   if (!a || !ok) return res.status(401).json({ error: 'Usuario o contraseña incorrectos' });
-  const admin = { id: a.id, username: a.username, name: a.name };
-  res.json({ token: signToken({ ...admin, role: 'platform' }), admin });
+  res.json({ token: tokenFor(a), admin: publicAdmin(a) });
 }));
 
-router.use(authenticatePlatform);
+// Estado actual del administrador en la base (no en el token): una baja, un blanqueo o un cambio de
+// contraseña desde otro lado cortan enseguida los tokens viejos.
+const loadAdmin = handle(async (req, res, next) => {
+  const { rows: [a] } = await query('SELECT * FROM platform_admins WHERE id=$1 AND active=true', [req.user.id]);
+  if (!a) return res.status(401).json({ error: 'Usuario inactivo o inexistente' });
+  if (req.user.pv !== passwordVersion(a)) {
+    return res.status(401).json({ error: 'La contraseña cambió: volvé a entrar' });
+  }
+  if (a.must_change_password && !ALLOWED_BEFORE_CHANGE.includes(req.path)) {
+    return res.status(403).json({ error: 'Tenés que cambiar tu contraseña antes de continuar', code: 'PASSWORD_CHANGE_REQUIRED' });
+  }
+  req.admin = a;
+  next();
+}, 'Error al verificar el usuario');
 
-router.get('/me', (req, res) => res.json({ id: req.user.id, username: req.user.username, name: req.user.name }));
+router.use(authenticatePlatform, loadAdmin);
+
+router.get('/me', (req, res) => res.json(publicAdmin(req.admin)));
+
+// Cambio de la propia contraseña: devuelve un token nuevo (los anteriores dejan de servir)
+router.post('/change-password', handle(async (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+    return res.status(400).json({ error: 'currentPassword y newPassword son requeridos' });
+  }
+  const a = req.admin;
+  if (!(await bcrypt.compare(currentPassword, a.password_hash))) {
+    return res.status(400).json({ error: 'La contraseña actual no es correcta' });
+  }
+  const problem = newPasswordProblem(newPassword, {
+    dni: a.username, current: currentPassword, min: PLATFORM_MIN_PWD, idLabel: 'tu nombre de usuario' });
+  if (problem) return res.status(400).json({ error: problem });
+  const { rows: [u] } = await query(
+    `UPDATE platform_admins SET password_hash=$1, must_change_password=false, password_changed_at=NOW()
+     WHERE id=$2 RETURNING *`, [await hashPwd(newPassword), a.id]);
+  console.log(`[plataforma] ${a.username} cambió su contraseña`);
+  res.json({ token: tokenFor(u), admin: publicAdmin(u) });
+}, 'Error al cambiar la contraseña'));
+
+// ── Administradores de la plataforma ──
+router.get('/admins', handle(async (req, res) => {
+  const { rows } = await query(
+    'SELECT id, username, name, active, must_change_password, created_at FROM platform_admins ORDER BY created_at');
+  res.json(rows.map(a => ({ ...publicAdmin(a), active: a.active, createdAt: a.created_at, isMe: a.id === req.admin.id })));
+}, 'Error al listar administradores'));
+
+// Alta: entra con la contraseña inicial y la cambia en su primer ingreso
+router.post('/admins', handle(async (req, res) => {
+  const username = String(req.body?.username || '').trim().toLowerCase();
+  const name = String(req.body?.name || '').trim();
+  const { password } = req.body || {};
+  if (!USERNAME_RE.test(username)) {
+    return res.status(400).json({ error: 'El usuario debe tener entre 3 y 50 caracteres: minúsculas, números, punto, guion o guion bajo' });
+  }
+  if (!name) return res.status(400).json({ error: 'El nombre es requerido' });
+  if (typeof password !== 'string' || password.length < PLATFORM_MIN_PWD) return res.status(400).json({ error: shortMsg(PLATFORM_MIN_PWD) });
+  const { rows: [a] } = await query(
+    `INSERT INTO platform_admins(username, name, password_hash, must_change_password) VALUES($1,$2,$3,true)
+     ON CONFLICT (username) DO NOTHING RETURNING *`, [username, name, await hashPwd(password)]);
+  if (!a) return res.status(409).json({ error: `Ya existe el usuario "${username}"` });
+  console.log(`[plataforma] ${req.admin.username} dio de alta al administrador "${username}"`);
+  res.status(201).json({ ...publicAdmin(a), active: a.active, createdAt: a.created_at, isMe: false });
+}, 'Error al crear el administrador'));
+
+// Activar / desactivar o blanquear la contraseña de OTRO administrador (la propia, con /change-password).
+// Como nadie puede desactivarse a sí mismo, siempre queda al menos uno activo.
+router.patch('/admins/:id', handle(async (req, res) => {
+  if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: 'Administrador no encontrado' });
+  if (req.params.id === req.admin.id) {
+    return res.status(400).json({ error: 'Tu propia cuenta no se edita acá: usá "Mi contraseña"' });
+  }
+  const { active, password } = req.body || {};
+  if (active !== undefined && typeof active !== 'boolean') return res.status(400).json({ error: 'active debe ser true o false' });
+  if (password !== undefined && (typeof password !== 'string' || password.length < PLATFORM_MIN_PWD)) {
+    return res.status(400).json({ error: shortMsg(PLATFORM_MIN_PWD) });
+  }
+  if (active === undefined && password === undefined) return res.status(400).json({ error: 'Nada para cambiar' });
+  const hash = password !== undefined ? await hashPwd(password) : null;
+  const { rows: [a] } = await query(
+    `UPDATE platform_admins SET active=COALESCE($2, active),
+       password_hash=COALESCE($3, password_hash),
+       must_change_password = must_change_password OR $3 IS NOT NULL,
+       password_changed_at = CASE WHEN $3 IS NULL THEN password_changed_at ELSE NOW() END
+     WHERE id=$1 RETURNING *`, [req.params.id, active ?? null, hash]);
+  if (!a) return res.status(404).json({ error: 'Administrador no encontrado' });
+  const what = [active === false && 'desactivó', active === true && 'activó', hash && 'blanqueó la contraseña de'].filter(Boolean).join(' y ');
+  console.log(`[plataforma] ${req.admin.username} ${what} "${a.username}"`);
+  res.json({ ...publicAdmin(a), active: a.active, createdAt: a.created_at, isMe: false });
+}, 'Error al actualizar el administrador'));
+
+// ── Clientes ──
 
 router.get('/tenants', handle(async (req, res) => {
   const { rows } = await query(

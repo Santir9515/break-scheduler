@@ -211,6 +211,49 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
     r = await call('POST', '/api/auth/login', null, { dni: 'sup2', password: 'Propia-sup2' }, `cliente2.${D}`);
     ok(r.status === 200, 'reactivado: vuelve a entrar');
     r = await call('PATCH', '/api/platform/tenants/no-es-uuid', pt, { active: false }); ok(r.status === 404, 'id inválido → 404');
+
+    console.log('Plataforma: administradores y contraseñas');
+    r = await call('GET', '/api/platform/admins', pt);
+    ok(r.status === 200 && r.data.length === 1 && r.data[0].isMe, 'lista de administradores');
+    const meId = r.data[0].id;
+    r = await call('POST', '/api/platform/admins', pt, { username: 'Ana Ops', name: 'Ana', password: 'inicial-ana-1' });
+    ok(r.status === 400, 'usuario inválido → 400');
+    r = await call('POST', '/api/platform/admins', pt, { username: 'ana.ops', name: 'Ana', password: 'corta' });
+    ok(r.status === 400 && /10/.test(r.data.error), 'contraseña de plataforma: mínimo 10');
+    r = await call('POST', '/api/platform/admins', pt, { username: 'ana.ops', name: 'Ana', password: 'inicial-ana-1' });
+    ok(r.status === 201 && r.data.mustChangePassword, 'alta de administrador (debe cambiar la contraseña)');
+    const anaId = r.data.id;
+    r = await call('POST', '/api/platform/admins', pt, { username: 'ana.ops', name: 'Ana', password: 'inicial-ana-1' });
+    ok(r.status === 409, 'usuario repetido → 409');
+    r = await call('POST', '/api/platform/login', null, { username: 'ana.ops', password: 'inicial-ana-1' });
+    ok(r.status === 200 && r.data.admin.mustChangePassword, 'la nueva entra y se le pide el cambio');
+    let at = r.data.token;
+    r = await call('GET', '/api/platform/tenants', at);
+    ok(r.status === 403 && r.data.code === 'PASSWORD_CHANGE_REQUIRED', 'sin cambiarla no opera');
+    r = await call('POST', '/api/platform/change-password', at, { currentPassword: 'inicial-ana-1', newPassword: 'ana.ops' });
+    ok(r.status === 400, 'la nueva no puede ser el usuario (ni corta)');
+    r = await call('POST', '/api/platform/change-password', at, { currentPassword: 'inicial-ana-1', newPassword: 'Ana-propia-2026' });
+    ok(r.status === 200 && r.data.admin.mustChangePassword === false, 'cambia su contraseña');
+    const viejo = at; at = r.data.token;
+    r = await call('GET', '/api/platform/tenants', at); ok(r.status === 200, 'con el token nuevo opera');
+    r = await call('GET', '/api/platform/me', viejo); ok(r.status === 401, 'el token anterior al cambio deja de servir');
+
+    r = await call('PATCH', `/api/platform/admins/${meId}`, pt, { active: false }); ok(r.status === 400, 'nadie se desactiva a sí mismo');
+    r = await call('PATCH', `/api/platform/admins/${anaId}`, pt, { password: 'blanqueo-ana-1' });
+    ok(r.status === 200 && r.data.mustChangePassword, 'blanqueo de otro administrador');
+    r = await call('GET', '/api/platform/me', at); ok(r.status === 401, 'el blanqueo corta la sesión abierta');
+    r = await call('POST', '/api/platform/login', null, { username: 'ana.ops', password: 'blanqueo-ana-1' });
+    at = r.data.token;
+    ok(r.data.admin.mustChangePassword === true, 'después del blanqueo debe cambiarla de nuevo');
+    r = await call('PATCH', `/api/platform/admins/${anaId}`, pt, { active: false }); ok(r.status === 200 && r.data.active === false, 'desactivar administrador');
+    r = await call('GET', '/api/platform/me', at); ok(r.status === 401, 'desactivado: su token deja de servir');
+    r = await call('POST', '/api/platform/login', null, { username: 'ana.ops', password: 'blanqueo-ana-1' }); ok(r.status === 401, 'desactivado: no entra');
+
+    r = await call('POST', '/api/platform/change-password', pt, { currentPassword: 'mala', newPassword: 'Otra-clave-plataforma' });
+    ok(r.status === 400 && /actual/.test(r.data.error), 'cambio propio con la actual incorrecta → 400');
+    r = await call('POST', '/api/platform/change-password', pt, { currentPassword: PLATFORM_PWD, newPassword: 'Otra-clave-plataforma' });
+    ok(r.status === 200, 'el administrador original cambia su contraseña');
+    r = await call('POST', '/api/platform/login', null, { username: 'admin', password: 'Otra-clave-plataforma' }); ok(r.status === 200, 'y entra con la nueva');
   } else console.log('(sin PLATFORM_PWD: se saltea la prueba de plataforma)');
 
   console.log(`\n${pass} OK, ${fail} fallas`);

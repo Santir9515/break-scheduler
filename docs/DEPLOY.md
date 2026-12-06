@@ -82,7 +82,7 @@ Cada cliente tiene su subdominio y sus propios usuarios, jornadas y breaks; una 
 
 **Desactivar un cliente:** desde el panel. Sus usuarios quedan afuera enseguida (aunque tuvieran la sesión abierta), se cierran sus sesiones de trabajo y su subdominio deja de obtener certificados nuevos. Los datos se conservan y se puede volver a activar.
 
-> El administrador de la plataforma se crea **solo si no hay ninguno**; cambiar `PLATFORM_ADMIN_PASSWORD` después no modifica la clave existente.
+**Administradores de la plataforma:** el primero se crea desde el `.env` **solo si no hay ninguno** (cambiar `PLATFORM_ADMIN_PASSWORD` después no modifica la clave existente). Desde el panel, cada uno cambia su propia contraseña con **Mi contraseña** (mínimo 10 caracteres) y en la pestaña **Administradores** se dan de alta otros, se blanquean sus contraseñas o se desactivan. Los nuevos y los blanqueados eligen su contraseña al entrar. Nadie puede desactivarse a sí mismo, así que siempre queda al menos uno activo. Un cambio, un blanqueo o una baja cierran enseguida las sesiones abiertas de esa cuenta.
 
 ## Problemas frecuentes
 

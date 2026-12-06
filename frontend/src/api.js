@@ -78,6 +78,15 @@ export const platformAPI = {
   },
   me: async () => (await api.get('/api/platform/me')).data,
   logout: () => localStorage.removeItem(PLATFORM_TOKEN),
+  // Devuelve un token nuevo: los anteriores dejan de servir
+  changePassword: async (currentPassword, newPassword) => {
+    const { data } = await api.post('/api/platform/change-password', { currentPassword, newPassword });
+    localStorage.setItem(PLATFORM_TOKEN, data.token);
+    return data; // { token, admin }
+  },
+  admins: async () => (await api.get('/api/platform/admins')).data,
+  createAdmin: async a => (await api.post('/api/platform/admins', a)).data,
+  updateAdmin: async (id, changes) => (await api.patch(`/api/platform/admins/${id}`, changes)).data,
   tenants: async () => (await api.get('/api/platform/tenants')).data,
   createTenant: async t => (await api.post('/api/platform/tenants', t)).data,
   updateTenant: async (id, changes) => (await api.patch(`/api/platform/tenants/${id}`, changes)).data,

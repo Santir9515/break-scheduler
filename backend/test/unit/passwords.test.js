@@ -43,3 +43,10 @@ test('authenticate: sin cambio pendiente deja pasar todo; token inválido → 40
   authenticate({ headers: { authorization: 'Bearer basura' }, originalUrl: '/api/sessions' }, res, () => {});
   assert.equal(status, 401);
 });
+
+test('newPasswordProblem: mínimo y nombre del identificador configurables (panel de plataforma)', () => {
+  const opts = { dni: 'ana.ops', current: 'inicial-ana-1', min: 10, idLabel: 'tu nombre de usuario' };
+  assert.match(newPasswordProblem('corta-123', opts), /al menos 10/);
+  assert.equal(newPasswordProblem('ANA.OPSxxx', opts), null);
+  assert.match(newPasswordProblem('Ana.Ops', { ...opts, min: 6 }), /tu nombre de usuario/);
+});

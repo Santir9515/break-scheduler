@@ -33,8 +33,9 @@ Alcance: `break-scheduler.jsx` (frontend, 2189 líneas, versión de la PC de San
 - Cambio de contraseña obligatorio en el primer ingreso (y después de un blanqueo), exigido también por el servidor.
 - Aviso al supervisor (en vivo y en Alertas) de toda reasignación de breaks: cierre del asesor, de otro supervisor o automático por sesión vencida.
 - Varios clientes en una instalación: panel de plataforma (`admin.<dominio>`) para dar de alta y desactivar clientes, un subdominio por cliente y certificados HTTPS bajo demanda.
+- Panel de plataforma: cambio de la propia contraseña, alta, blanqueo y baja de administradores; los tokens anteriores a un cambio de contraseña dejan de servir.
 - CI con GitHub Actions: pruebas de backend y frontend, prueba de punta a punta e imágenes Docker en cada push.
 
 ## Pendiente (hoja de ruta)
 - Marca por cliente: los logos de Claro y VN Global están fijos en el login y el encabezado.
-- Panel de plataforma: cambio de la propia contraseña y alta de más administradores (hoy hay uno, creado desde `.env`).
+- Usuarios de clientes: invalidar los tokens anteriores a un cambio o blanqueo de contraseña (hoy siguen sirviendo hasta vencer, 12 h), como ya hace el panel de plataforma.

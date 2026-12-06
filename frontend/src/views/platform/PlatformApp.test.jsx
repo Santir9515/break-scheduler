@@ -100,4 +100,82 @@ describe("PlatformApp", () => {
     expect(platformAPI.updateTenant).toHaveBeenCalledWith("t2",{active:false});
     expect(await screen.findByText('"Cliente Dos" desactivado')).toBeInTheDocument();
   });
+
+  it("con la contraseña inicial pendiente pide cambiarla (mínimo 10) antes de mostrar el panel", async () => {
+    const user=userEvent.setup();
+    platformAPI.hasToken.mockReturnValue(true);
+    platformAPI.me.mockResolvedValue({...ADMIN,username:"ana.ops",mustChangePassword:true});
+    platformAPI.changePassword.mockResolvedValue({token:"t2",admin:{...ADMIN,username:"ana.ops",mustChangePassword:false}});
+    render(<PlatformApp/>);
+    expect(await screen.findByText("Elegí tu contraseña")).toBeInTheDocument();
+    expect(platformAPI.tenants).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText("Contraseña actual"),"inicial-ana-1");
+    await user.type(screen.getByLabelText("Contraseña nueva"),"corta-123");
+    await user.type(screen.getByLabelText("Repetí la contraseña nueva"),"corta-123{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("al menos 10");
+    await user.clear(screen.getByLabelText("Contraseña nueva"));
+    await user.clear(screen.getByLabelText("Repetí la contraseña nueva"));
+    await user.type(screen.getByLabelText("Contraseña nueva"),"ana.ops");
+    await user.type(screen.getByLabelText("Repetí la contraseña nueva"),"ana.ops{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent(/al menos 10|nombre de usuario/);
+    await user.clear(screen.getByLabelText("Contraseña nueva"));
+    await user.clear(screen.getByLabelText("Repetí la contraseña nueva"));
+    await user.type(screen.getByLabelText("Contraseña nueva"),"Ana-propia-2026");
+    await user.type(screen.getByLabelText("Repetí la contraseña nueva"),"Ana-propia-2026{Enter}");
+    expect(platformAPI.changePassword).toHaveBeenCalledWith("inicial-ana-1","Ana-propia-2026");
+    expect(await screen.findByText("Clientes (2)")).toBeInTheDocument();
+  });
+
+  it("cambia la propia contraseña desde \"Mi contraseña\" y vuelve al panel", async () => {
+    const user=await loggedIn();
+    platformAPI.changePassword.mockResolvedValue({token:"t2",admin:{...ADMIN,mustChangePassword:false}});
+    await user.click(screen.getByRole("button",{name:"Mi contraseña"}));
+    await user.click(screen.getByRole("button",{name:"Volver"}));
+    expect(screen.getByText("Clientes (2)")).toBeInTheDocument();
+    await user.click(screen.getByRole("button",{name:"Mi contraseña"}));
+    await user.type(screen.getByLabelText("Contraseña actual"),"Plataforma-vieja");
+    await user.type(screen.getByLabelText("Contraseña nueva"),"Plataforma-nueva");
+    await user.type(screen.getByLabelText("Repetí la contraseña nueva"),"Plataforma-nueva");
+    await user.click(screen.getByRole("button",{name:"Guardar y continuar"}));
+    expect(platformAPI.changePassword).toHaveBeenCalledWith("Plataforma-vieja","Plataforma-nueva");
+    expect(await screen.findByText(/Contraseña cambiada/)).toBeInTheDocument();
+    expect(screen.getByText("Clientes (2)")).toBeInTheDocument();
+  });
+
+  it("administradores: lista, alta, blanqueo y baja (la cuenta propia no se toca)", async () => {
+    const user=await loggedIn();
+    platformAPI.admins.mockResolvedValue([
+      {id:"p1",username:"admin",name:"Administrador",active:true,mustChangePassword:false,isMe:true},
+      {id:"p2",username:"ana.ops",name:"Ana",active:true,mustChangePassword:true,isMe:false},
+    ]);
+    await user.click(screen.getByRole("button",{name:"Administradores"}));
+    expect(await screen.findByText("Administradores (2)")).toBeInTheDocument();
+    expect(within(screen.getByText("admin").closest("tr")).queryByRole("button")).not.toBeInTheDocument();
+    const ana=within(screen.getByText("ana.ops").closest("tr"));
+    expect(ana.getByText("Debe cambiar la contraseña")).toBeInTheDocument();
+
+    platformAPI.createAdmin.mockResolvedValue({id:"p3",username:"beto",name:"Beto",active:true,mustChangePassword:true});
+    await user.type(screen.getByLabelText("Usuario"),"Beto");
+    await user.type(screen.getByLabelText("Nombre"),"Beto");
+    await user.type(screen.getByLabelText("Contraseña inicial"),"corta");
+    await user.click(screen.getByRole("button",{name:"Crear administrador"}));
+    expect(screen.getByRole("alert")).toHaveTextContent("al menos 10");
+    await user.type(screen.getByLabelText("Contraseña inicial"),"-larga-1");
+    await user.click(screen.getByRole("button",{name:"Crear administrador"}));
+    expect(platformAPI.createAdmin).toHaveBeenCalledWith({username:"beto",name:"Beto",password:"corta-larga-1"});
+    expect(await screen.findByText(/"beto" creado/)).toBeInTheDocument();
+
+    platformAPI.updateAdmin.mockResolvedValue({});
+    const prompt=vi.spyOn(window,"prompt").mockReturnValueOnce(null).mockReturnValueOnce("provisoria-123");
+    await user.click(ana.getByRole("button",{name:"Blanquear contraseña"}));
+    expect(platformAPI.updateAdmin).not.toHaveBeenCalled();
+    await user.click(ana.getByRole("button",{name:"Blanquear contraseña"}));
+    expect(platformAPI.updateAdmin).toHaveBeenCalledWith("p2",{password:"provisoria-123"});
+    expect(prompt).toHaveBeenCalledTimes(2);
+
+    vi.spyOn(window,"confirm").mockReturnValue(true);
+    await user.click(ana.getByRole("button",{name:"Desactivar"}));
+    expect(platformAPI.updateAdmin).toHaveBeenLastCalledWith("p2",{active:false});
+    expect(await screen.findByText('"ana.ops" desactivado')).toBeInTheDocument();
+  });
 });
