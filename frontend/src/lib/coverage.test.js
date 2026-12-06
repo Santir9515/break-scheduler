@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeCoverage, deficitIntervals, excessIntervals, averageCompliance, breakImpacts, shiftSuggestions, coveredIdxs } from "./coverage";
+import { computeCoverage, deficitIntervals, excessIntervals, averageCompliance, breakImpacts, shiftSuggestions, coveredIdxs, buildActiveMap } from "./coverage";
 import { advisor, weekOf, requiredDay, session } from "../test/helpers";
 
 const at = (rows,iv) => rows.find(r=>r.interval===iv);
@@ -20,7 +20,8 @@ describe("cobertura por intervalo", () => {
     const rows=computeCoverage({activeSessions:[session(9)],advisors,weekly,selectedDay:"martes",reqForDay:requiredDay(1,"00:00","24:00"),isViewingToday:false});
     expect(at(rows,"10:00")).toMatchObject({planned:2,active:2,compliance:200});
     expect(at(rows,"23:00")).toMatchObject({planned:1,compliance:100});
-    expect(at(rows,"02:00").planned).toBe(0); // la madrugada del martes es del turno del lunes: no se cuenta acá
+    expect(at(rows,"02:00").planned).toBe(1); // la madrugada del martes la cubre el turno nocturno del lunes
+    expect(at(rows,"06:00").planned).toBe(0);
     const sabado=computeCoverage({activeSessions:[],advisors,weekly,selectedDay:"sábado",reqForDay:requiredDay(1),isViewingToday:false});
     expect(at(sabado,"10:00").planned).toBe(0); // franco
   });
@@ -67,5 +68,50 @@ describe("sugerencias de corrimiento", () => {
   it("no sugiere nada si no hay déficit", () => {
     const rows=computeCoverage({activeSessions:[],advisors:[],weekly:{},selectedDay:"lunes",reqForDay:{},isViewingToday:false});
     expect(shiftSuggestions({rows,advisors:[],weekly:{},selectedDay:"lunes"})).toBeNull();
+  });
+});
+
+describe("turnos que cruzan la medianoche", () => {
+  const night = (i,extra={}) => session(i,{startTime:"22:00",endTime:"06:00",lunchMins:40,...extra});
+  const real = (sessions,iv) => at(computeCoverage({activeSessions:sessions,advisors:[],weekly:{},selectedDay:"lunes",reqForDay:{},isViewingToday:true}),iv).real;
+
+  it("hoy siguen contando después de las 00:00, hasta el fin del turno", () => {
+    const s=[night(1)];
+    expect(real(s,"21:30")).toBe(0);
+    expect(real(s,"22:00")).toBe(1);
+    expect(real(s,"00:00")).toBe(1);
+    expect(real(s,"05:30")).toBe(1);
+    expect(real(s,"06:00")).toBe(0);
+  });
+
+  it("un break después de medianoche descuenta esos intervalos", () => {
+    const s=[night(1,{breakStart:"02:00"})];
+    expect(real(s,"01:30")).toBe(1);
+    expect(real(s,"02:00")).toBe(0);
+    expect(real(s,"02:30")).toBe(0);
+    expect(real(s,"03:00")).toBe(1);
+  });
+
+  it("un break que empieza antes de las 00:00 también ocupa la media hora siguiente", () => {
+    expect(coveredIdxs(23*60+45,40)).toEqual([47,0]);
+    const a=buildActiveMap([night(1,{breakStart:"23:45"}),night(2)],null);
+    expect([a[47],a[0],a[1]]).toEqual([2,1,2]); // las 23:30 se miden al inicio, antes del break
+  });
+
+  it("en lo planificado, de 00:00 a 06:00 cuenta el turno nocturno del día anterior", () => {
+    const advisors=[advisor(1),advisor(2)];
+    const weekly={
+      [advisor(1).dni]:{domingo:{start:"22:00",end:"06:00"},lunes:"OFF"},
+      [advisor(2).dni]:{domingo:"OFF",lunes:{start:"22:00",end:"06:00"}},
+    };
+    const lunes=computeCoverage({activeSessions:[],advisors,weekly,selectedDay:"lunes",reqForDay:{},isViewingToday:false});
+    expect(at(lunes,"02:00").planned).toBe(1);   // el del domingo a la noche
+    expect(at(lunes,"06:00").planned).toBe(0);
+    expect(at(lunes,"22:00").planned).toBe(1);   // el del lunes a la noche
+    expect(at(lunes,"23:30").planned).toBe(1);
+    // el lunes es el día siguiente del domingo; el domingo, el del sábado (ninguno)
+    const domingo=computeCoverage({activeSessions:[],advisors,weekly,selectedDay:"domingo",reqForDay:{},isViewingToday:false});
+    expect(at(domingo,"02:00").planned).toBe(0);
+    expect(at(domingo,"22:00").planned).toBe(1);
   });
 });

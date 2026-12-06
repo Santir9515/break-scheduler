@@ -2,7 +2,7 @@
 const { query, withTx } = require('../db');
 const config = require('../config');
 const { todayISO, addDays, nowMins, t2m } = require('../lib/time');
-const { assignForSession, reassignPending, emitAssigned } = require('../lib/breakService');
+const { assignForSession, reassignPending, breakEvent, emitAssigned } = require('../lib/breakService');
 
 let running = false;
 
@@ -46,13 +46,7 @@ async function assignPending(io) {
   for (const s of rows) {
     try {
       const out = await withTx(c => assignForSession(c, s.tenant_id, s.id, { force: false }));
-      if (out?.created) {
-        emitAssigned(io, s.tenant_id, {
-          sessionId: s.id, userId: out.row.user_id,
-          breakStart: out.row.break_start.slice(0, 5), breakEnd: out.row.break_end.slice(0, 5),
-          lunchMins: out.row.lunch_mins,
-        });
-      }
+      if (out?.created) emitAssigned(io, s.tenant_id, breakEvent(out.row));
     } catch (e) { console.error('[job] error asignando', s.id, e.message); }
   }
   if (rows.length) console.log(`[job] ${rows.length} break(s) revisados/asignados`);

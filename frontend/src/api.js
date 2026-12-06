@@ -72,13 +72,10 @@ export const sessionsAPI = {
 
 export const breaksAPI = {
   assign: async sessionId => (await api.post(`/api/breaks/assign/${sessionId}`)).data,
-  list: async () => (await api.get('/api/breaks')).data,
 };
 
 export const schedulesAPI = {
   weeklyAll: async () => (await api.get('/api/schedules/weekly')).data,
-  weekly: async userId => (await api.get(`/api/schedules/weekly/${userId}`)).data,
-  weeklyBulk: async schedules => (await api.post('/api/schedules/weekly/bulk', { schedules })).data,
   weeklyBulkByDni: async schedules => (await api.post('/api/schedules/weekly/bulk-by-dni', { schedules })).data,
   required: async (dayName, campaignId) =>
     (await api.get('/api/schedules/required', { params: { dayName, campaignId } })).data,

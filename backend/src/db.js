@@ -9,7 +9,6 @@ const pool = new Pool({ ...config.db, max: 20 });
 pool.on('error', err => console.error('PostgreSQL pool error:', err));
 
 const query = (text, params) => pool.query(text, params);
-const getClient = () => pool.connect();
 
 // Ejecuta fn(client) dentro de una transacción
 const withTx = async fn => {
@@ -27,4 +26,4 @@ const withTx = async fn => {
   }
 };
 
-module.exports = { query, getClient, withTx, pool };
+module.exports = { query, withTx, pool };

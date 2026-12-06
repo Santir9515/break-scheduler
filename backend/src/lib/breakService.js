@@ -1,9 +1,10 @@
-const { query } = require('../db');
 const { pickBreak } = require('./breakAlgo');
-const { t2m, m2t, dayNameOf, nowMins, todayISO } = require('./time');
+const { t2m, m2t, dayNameOf, nowMins, todayISO, lunchFor } = require('./time');
 
-const lock = (client, tenantId) =>
-  client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`breaks:${tenantId}`]);
+// Bloqueo de PostgreSQL hasta el fin de la transacción, por clave de texto
+const advisoryLock = (client, key) => client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
+// Un solo cálculo de breaks a la vez por organización
+const lock = (client, tenantId) => advisoryLock(client, `breaks:${tenantId}`);
 
 // Mapa de requerido { "00:00": n } para una campaña y día de la semana
 const requiredMap = async (client, tenantId, campaignId, dayName) => {
@@ -82,13 +83,67 @@ const reassignPending = async (client, tenantId, dateISO = todayISO()) => {
     if (nb && nb !== s.breakStart) {
       const row = await saveBreak(client, s, tenantId, nb, 'auto_logout');
       s.breakStart = nb;
-      changed.push({ sessionId: s.sessionId, userId: s.userId, breakStart: row.break_start.slice(0, 5),
-        breakEnd: row.break_end.slice(0, 5), lunchMins: s.lunchMins });
+      changed.push(breakEvent(row));
     }
   }
   return changed;
 };
 
+// Planifica los breaks de una fecha para todos los asesores con jornada ese día
+// (reemplaza los planificados anteriores). Debe llamarse dentro de una transacción. Devuelve la cantidad.
+const planDay = async (client, tenantId, dateISO) => {
+  const dayName = dayNameOf(dateISO);
+  await lock(client, tenantId);
+  const { rows: advs } = await client.query(
+    `SELECT u.id, u.campaign_id, ws.start_time, ws.end_time
+     FROM users u JOIN weekly_schedules ws ON ws.user_id = u.id AND ws.day_name=$2
+     WHERE u.tenant_id=$1 AND u.active=true AND u.role='advisor'
+       AND ws.is_off=false AND ws.start_time IS NOT NULL AND ws.end_time IS NOT NULL
+     ORDER BY ws.start_time, u.name`, [tenantId, dayName]);
+
+  await client.query('DELETE FROM breaks WHERE tenant_id=$1 AND planned=true AND planned_date=$2', [tenantId, dateISO]);
+
+  const items = advs.map(a => ({
+    userId: a.id, campaignId: a.campaign_id,
+    start: a.start_time.slice(0, 5), end: a.end_time.slice(0, 5),
+    lunchMins: lunchFor(a.start_time, a.end_time), breakStart: null,
+  }));
+  const reqCache = new Map();
+  const reqFor = async cid => {
+    if (!reqCache.has(cid)) reqCache.set(cid, await requiredMap(client, tenantId, cid, dayName));
+    return reqCache.get(cid);
+  };
+
+  // En orden de entrada: los ya planificados cuentan con su break; los pendientes, trabajando
+  for (const it of items) {
+    if (!it.lunchMins) continue;
+    it.breakStart = pickBreak(it.userId, it.start, it.end, it.lunchMins, items, await reqFor(it.campaignId));
+  }
+  const ready = items.filter(i => i.breakStart);
+  if (ready.length) {
+    await client.query(
+      `INSERT INTO breaks (user_id, tenant_id, break_start, break_end, lunch_mins,
+                           planned, planned_date, plan_start, plan_end)
+       SELECT x.uid::uuid, $1, x.bs::time, x.be::time, x.lm, true, $2::date, x.ps::time, x.pe::time
+       FROM unnest($3::text[], $4::text[], $5::text[], $6::int[], $7::text[], $8::text[])
+            AS x(uid, bs, be, lm, ps, pe)`,
+      [tenantId, dateISO, ready.map(i => i.userId), ready.map(i => i.breakStart),
+       ready.map(i => m2t(t2m(i.breakStart) + i.lunchMins)), ready.map(i => i.lunchMins),
+       ready.map(i => i.start), ready.map(i => i.end)]);
+  }
+  return ready.length;
+};
+
+// Datos del evento 'break:assigned' a partir de una fila de la tabla breaks
+const breakEvent = row => ({
+  sessionId: row.session_id, userId: row.user_id,
+  breakStart: row.break_start.slice(0, 5), breakEnd: row.break_end.slice(0, 5),
+  lunchMins: row.lunch_mins,
+});
+
 const emitAssigned = (io, tenantId, ev) => io?.to(tenantId).emit('break:assigned', ev);
 
-module.exports = { assignForSession, reassignPending, activeSessionsOf, requiredMap, emitAssigned, lock };
+module.exports = {
+  assignForSession, reassignPending, planDay, activeSessionsOf, requiredMap,
+  breakEvent, emitAssigned, lock, advisoryLock,
+};

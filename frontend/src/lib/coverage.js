@@ -1,14 +1,31 @@
 // Cálculos de cobertura por intervalo de 30 min: cumplimiento, déficit/exceso y sugerencias
-import { INTERVALS, t2m, m2t } from "./time";
+import { INTERVALS, WEEK_DAYS, t2m, m2t } from "./time";
 
 // Inicio y fin en minutos de un turno; si cruza la medianoche, el fin pasa de 1440
 const shiftRange = (start,end) => { const sm=t2m(start); let em=t2m(end); if (em<=sm) em+=1440; return [sm,em]; };
 const pct = (n,req) => req>0?Math.round(n/req*1000)/10:null;
 
+// ¿Está trabajando (en turno y fuera de su break) en el minuto del día `is`?
+// Los turnos que cruzan la medianoche cuentan también de 00:00 a su fin (misma regla que el backend).
+const worksAt = (start,end,breakStart,lunchMins,is) => {
+  const [sm,em]=shiftRange(start,end);
+  const bsm=breakStart?t2m(breakStart):null, bem=bsm!=null?bsm+lunchMins:null;
+  for (const t of [is,is+1440]) {
+    if (sm<=t&&t<em) {
+      if (bsm!=null&&((bsm<=t&&t<bem)||(bsm<=t-1440&&t-1440<bem))) return false;
+      return true;
+    }
+  }
+  return false;
+};
+
+const prevDay = day => WEEK_DAYS[(WEEK_DAYS.indexOf(day)+6)%7];
+const scheduleOf = (weekly,dni,day) => { const ds=(weekly[String(dni)]||{})[day]; return ds&&ds!=="OFF"?ds:null; };
+
 // Índices de intervalo que ocupa un break que empieza en startM y dura durM minutos
 export const coveredIdxs = (startM,durM) => {
   const r=[];
-  for (let i=Math.floor(startM/30); i<Math.ceil((startM+durM)/30); i++) if(i>=0&&i<48) r.push(i);
+  for (let i=Math.floor(startM/30); i<Math.ceil((startM+durM)/30); i++) r.push(((i%48)+48)%48); // un break 23:45 toca 00:00
   return r;
 };
 
@@ -17,13 +34,7 @@ export const buildActiveMap = (sessions,excludeId) => {
   const a=new Array(48).fill(0);
   for (const s of sessions) {
     if (!s.active||s.userId===excludeId) continue;
-    const [sm,em]=shiftRange(s.startTime,s.endTime);
-    const bsm=s.breakStart?t2m(s.breakStart):null;
-    const bem=bsm!=null?bsm+s.lunchMins:null;
-    for (let i=0; i<48; i++) {
-      const is=i*30;
-      if (sm<=is&&is<em) { if (bsm!=null&&bsm<=is&&is<bem) continue; a[i]++; }
-    }
+    for (let i=0; i<48; i++) if (worksAt(s.startTime,s.endTime,s.breakStart,s.lunchMins,i*30)) a[i]++;
   }
   return a;
 };
@@ -41,26 +52,22 @@ export const breakImpacts = (session,activeSessions,reqDay) => {
 
 // Cobertura del día por intervalo.
 // Hoy: "real" son los logueados fuera de break; para otros días se usa lo planificado en las jornadas.
-export const computeCoverage = ({activeSessions,advisors,weekly,selectedDay,reqForDay,isViewingToday}) =>
-  INTERVALS.map((interval,idx)=>{
+// En lo planificado, de 00:00 en adelante también cuentan los turnos nocturnos que empezaron el día anterior.
+export const computeCoverage = ({activeSessions,advisors,weekly,selectedDay,reqForDay,isViewingToday}) => {
+  const yesterday=prevDay(selectedDay);
+  return INTERVALS.map((interval,idx)=>{
     const req=reqForDay[interval]||0;
     const is=idx*30;
 
     let real=0;
-    for (const s of activeSessions) {
-      const [sm,em]=shiftRange(s.startTime,s.endTime);
-      if (sm<=is&&is<em) {
-        if (s.breakStart) { const bsm=t2m(s.breakStart),bem=bsm+s.lunchMins; if (bsm<=is&&is<bem) continue; }
-        real++;
-      }
-    }
+    for (const s of activeSessions) if (worksAt(s.startTime,s.endTime,s.breakStart,s.lunchMins,is)) real++;
 
     let planned=0;
     advisors.forEach(u=>{
-      const ds=(weekly[String(u.dni)]||{})[selectedDay];
-      if (!ds||ds==="OFF") return;
-      const [sm,em]=shiftRange(ds.start,ds.end);
-      if (sm<=is&&is<em) planned++;
+      const ds=scheduleOf(weekly,u.dni,selectedDay);
+      if (ds) { const [sm,em]=shiftRange(ds.start,ds.end); if (sm<=is&&is<em) { planned++; return; } }
+      const prev=scheduleOf(weekly,u.dni,yesterday);
+      if (prev) { const [,em]=shiftRange(prev.start,prev.end); if (is+1440<em) planned++; }
     });
 
     const compReal=pct(real,req), compPlan=pct(planned,req);
@@ -70,6 +77,7 @@ export const computeCoverage = ({activeSessions,advisors,weekly,selectedDay,reqF
       compliance:isViewingToday?compReal:compPlan,
     };
   });
+};
 
 // Intervalos por debajo del 100%
 export const deficitIntervals = rows => rows.filter(d=>d.compliance!=null&&d.compliance<100&&d.required>0);
