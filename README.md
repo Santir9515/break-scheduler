@@ -13,7 +13,7 @@ Asignación automática de breaks (almuerzos) para call centers, optimizando el 
 
 | Capa | Tecnología |
 |---|---|
-| Frontend | React 18 + Vite + Recharts, instalable como app (PWA) |
+| Frontend | React 18 + Vite + Tailwind CSS v4 + Recharts, instalable como app (PWA). Paleta de la marca en `frontend/src/index.css`; clases compartidas en `frontend/src/theme.js` |
 | Backend | Node 20, Express, Socket.io, `pg` |
 | Base de datos | PostgreSQL 16 |
 | Proxy / HTTPS | Caddy 2 (certificados Let's Encrypt automáticos) |

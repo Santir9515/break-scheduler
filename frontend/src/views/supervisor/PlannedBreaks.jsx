@@ -1,31 +1,31 @@
 import { useState, useEffect, useCallback } from "react";
 import { plannedAPI } from "../../api";
-import { C, card, btn, tH } from "../../theme";
+import { card, cardBox, btn, tH } from "../../theme";
 import { breakEndOf } from "../../lib/time";
 import { exportToExcel } from "../../lib/excel";
 import { useSort } from "../../hooks/useSort";
 
-const cell = {padding:"8px 10px",fontSize:12};
+const cell = "py-2 px-2.5 text-[12px]";
 
 // Fila con el inicio del break editable; "Guardar" aparece si cambió
 function PlannedBreakRow({b,i,onAdjust}) {
   const [editBreak,setEditBreak]=useState(b.break_start?.slice(0,5)||"");
   return (
-    <tr style={{background:b.reassigned?C.warningLight:i%2===0?C.bgSecondary:"transparent"}}>
-      <td style={{...cell,fontWeight:500}}>{b.name}</td>
-      <td style={{...cell,color:C.textSec}}>{b.dni}</td>
-      <td style={cell}>{b.start_time?.slice(0,5)}</td>
-      <td style={cell}>{b.end_time?.slice(0,5)}</td>
-      <td style={{padding:"8px 10px"}}>
+    <tr className={b.reassigned?"bg-warning-light":i%2===0?"bg-page":"bg-transparent"}>
+      <td className={`${cell} font-medium`}>{b.name}</td>
+      <td className={`${cell} text-muted`}>{b.dni}</td>
+      <td className={cell}>{b.start_time?.slice(0,5)}</td>
+      <td className={cell}>{b.end_time?.slice(0,5)}</td>
+      <td className="py-2 px-2.5">
         <input type="time" value={editBreak} onChange={e=>setEditBreak(e.target.value)}
-          style={{border:`1px solid ${C.border}`,borderRadius:4,padding:"2px 6px",fontSize:12,width:90}}/>
+          className="border border-line rounded py-0.5 px-1.5 text-[12px] w-26"/>
       </td>
-      <td style={{...cell,color:C.textSec}}>{editBreak?breakEndOf(editBreak,b.lunch_mins):"—"}</td>
-      <td style={cell}>{b.lunch_mins} min</td>
-      <td style={{padding:"8px 10px"}}>
+      <td className={`${cell} text-muted`}>{editBreak?breakEndOf(editBreak,b.lunch_mins):"—"}</td>
+      <td className={cell}>{b.lunch_mins} min</td>
+      <td className="py-2 px-2.5">
         {editBreak!==b.break_start?.slice(0,5)&&(
           <button onClick={()=>onAdjust(b.id,editBreak,b.lunch_mins)}
-            style={{padding:"3px 8px",borderRadius:4,border:"none",cursor:"pointer",fontSize:11,background:"#3b82f6",color:"#fff"}}>
+            className="py-0.75 px-2 rounded cursor-pointer text-[11px] bg-action text-white">
             Guardar
           </button>
         )}
@@ -89,50 +89,49 @@ export default function PlannedBreaks({date,onDateChange,showToast}) {
   const adjustedCount=sorted.filter(b=>b.reassigned).length;
   return (
     <div>
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:"1rem",flexWrap:"wrap",gap:8}}>
+      <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         <div>
-          <div style={{fontSize:15,fontWeight:600,color:C.gray900,marginBottom:4}}>Breaks planificados</div>
-          <div style={{fontSize:12,color:C.textSec}}>Calculados en base a las jornadas programadas y el requerido de Claro.</div>
+          <div className="text-[15px] font-semibold text-ink mb-1">Breaks planificados</div>
+          <div className="text-[12px] text-muted">Calculados en base a las jornadas programadas y el requerido de Claro.</div>
         </div>
-        <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
+        <div className="flex gap-2 items-center flex-wrap">
           {sorted.length>0&&(
-            <button onClick={()=>exportToExcel(exportRows(sorted),`breaks_planificados_${date}.xlsx`)} style={{...btn("yellow"),fontSize:12}}>
+            <button onClick={()=>exportToExcel(exportRows(sorted),`breaks_planificados_${date}.xlsx`)} className={btn("yellow","s12")}>
               📥 Exportar Excel
             </button>
           )}
           <input type="date" value={date} onChange={e=>onDateChange(e.target.value)}
-            style={{padding:"6px 10px",borderRadius:6,border:`1px solid ${C.border}`,fontSize:13}}/>
-          <button onClick={generate} disabled={generating}
-            style={{...btn(),background:C.yellow,color:C.gray900,fontWeight:600,opacity:generating?0.6:1}}>
+            className="py-1.5 px-2.5 rounded-md border border-line text-[13px]"/>
+          <button onClick={generate} disabled={generating} className={`${btn("accent")} ${generating?"opacity-60":""}`}>
             {generating?"Generando...":"⚡ Generar / Regenerar"}
           </button>
         </div>
       </div>
       {loading?(
-        <div style={{textAlign:"center",padding:"3rem",color:C.textTer}}>Cargando...</div>
+        <div className="text-center p-12 text-faint">Cargando...</div>
       ):sorted.length===0?(
-        <div style={{...card,textAlign:"center",padding:"3rem",color:C.textTer}}>
-          <div style={{fontSize:32,marginBottom:8}}>📅</div>
-          <div style={{fontWeight:600,marginBottom:4}}>Sin breaks planificados</div>
-          <div style={{fontSize:13}}>Hacé click en "Generar" para calcular los breaks del día seleccionado.</div>
+        <div className={`${cardBox} text-center p-12 text-faint`}>
+          <div className="text-[32px] mb-2">📅</div>
+          <div className="font-semibold mb-1">Sin breaks planificados</div>
+          <div className="text-[13px]">Hacé click en "Generar" para calcular los breaks del día seleccionado.</div>
         </div>
       ):(
-        <div style={card}>
-          <div style={{fontSize:13,color:C.textSec,marginBottom:"0.75rem"}}>
+        <div className={card}>
+          <div className="text-[13px] text-muted mb-3">
             {sorted.length} breaks para {new Date(date+"T12:00:00").toLocaleDateString("es-AR",{weekday:"long",day:"numeric",month:"long"})}
-            {adjustedCount>0&&<span style={{marginLeft:8,color:C.warning}}>⚠ {adjustedCount} ajustados manualmente</span>}
+            {adjustedCount>0&&<span className="ml-2 text-warning">⚠ {adjustedCount} ajustados manualmente</span>}
           </div>
-          <div style={{overflowX:"auto"}}>
-            <table style={{width:"100%",borderCollapse:"collapse",minWidth:600}}>
-              <thead><tr style={{background:C.bgSecondary}}>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse min-w-[600px]">
+              <thead><tr className="bg-page">
                 <th {...thProps("name",tH)}>Asesor{icon("name")}</th>
                 <th {...thProps("dni",tH)}>Legajo{icon("dni")}</th>
                 <th {...thProps("start_time",tH)}>Entrada{icon("start_time")}</th>
                 <th {...thProps("end_time",tH)}>Salida{icon("end_time")}</th>
                 <th {...thProps("break_start",tH)}>Break{icon("break_start")}</th>
-                <th style={tH}>Fin break</th>
+                <th className={tH}>Fin break</th>
                 <th {...thProps("lunch_mins",tH)}>Almuerzo{icon("lunch_mins")}</th>
-                <th style={tH}>Ajustar</th>
+                <th className={tH}>Ajustar</th>
               </tr></thead>
               <tbody>{sorted.map((b,i)=><PlannedBreakRow key={b.id} b={b} i={i} onAdjust={adjust}/>)}</tbody>
             </table>

@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback } from "react";
 import { sessionsAPI, breaksAPI } from "../../api";
-import { C, badgeStyle, headerBtn } from "../../theme";
+import { badge, headerBtn } from "../../theme";
 import { todayES, fmtClock } from "../../lib/time";
 import { addPendingAlert } from "../../lib/pendingAlerts";
 import { useToast } from "../../hooks/useToast";
@@ -16,11 +16,9 @@ import AlertsTab from "./AlertsTab";
 import CmsTab from "./CmsTab";
 import ConfigTab from "./ConfigTab";
 
-const tabStyle = active => ({
-  padding:"10px 16px",border:"none",borderBottom:active?`2px solid ${C.yellow}`:"2px solid transparent",
-  background:"transparent",color:active?C.gray900:C.textSec,cursor:"pointer",fontSize:13,
-  fontWeight:active?600:400,whiteSpace:"nowrap",transition:"all .15s"
-});
+const tabClass = active =>
+  `py-2.5 px-4 border-b-2 bg-transparent cursor-pointer text-[13px] whitespace-nowrap transition-all duration-150 ${
+    active?"border-yellow text-ink font-semibold":"border-transparent text-muted font-normal"}`;
 
 export default function SupervisorView({auth,onLogout}) {
   const [tab,setTab]=useState("dashboard");
@@ -69,25 +67,25 @@ export default function SupervisorView({auth,onLogout}) {
   ];
 
   return (
-    <div style={{fontFamily:"system-ui,sans-serif",color:C.text,minHeight:"100vh",background:C.bgSecondary}}>
+    <div className="text-ink min-h-screen bg-page">
       {toast&&<Toast msg={toast.msg} type={toast.type}/>}
 
-      <div style={{background:C.gray900,color:C.white,display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",padding:"0.75rem 1.25rem"}}>
+      <div className="bg-ink text-white flex items-center gap-3 flex-wrap py-3 px-5">
         <Brand titleWeight={600}/>
-        <span style={{...badgeStyle("yellow"),marginLeft:4}}>Supervisor</span>
-        {activeSessions.length>0&&<span style={badgeStyle("success")}>{activeSessions.length} activos</span>}
-        {coverage.below100.length>0&&<span style={badgeStyle("danger")}>{coverage.below100.length} en riesgo</span>}
-        <div style={{flex:1}}/>
-        <span style={{fontSize:12,color:"rgba(255,255,255,0.6)"}}>{fmtClock(new Date())} · {auth.user.name}</span>
-        <button onClick={()=>syncData(true)} style={headerBtn}>↻</button>
-        <button onClick={onLogout} style={headerBtn}>Cerrar sesión</button>
+        <span className={`${badge("yellow")} ml-1`}>Supervisor</span>
+        {activeSessions.length>0&&<span className={badge("success")}>{activeSessions.length} activos</span>}
+        {coverage.below100.length>0&&<span className={badge("danger")}>{coverage.below100.length} en riesgo</span>}
+        <div className="flex-1"/>
+        <span className="text-[12px] text-white/60">{fmtClock(new Date())} · {auth.user.name}</span>
+        <button onClick={()=>syncData(true)} className={headerBtn}>↻</button>
+        <button onClick={onLogout} className={headerBtn}>Cerrar sesión</button>
       </div>
 
-      <div style={{background:C.white,borderBottom:`1px solid ${C.border}`,display:"flex",padding:"0 1rem",overflowX:"auto"}}>
-        {tabs.map(([t,l])=><button key={t} onClick={()=>setTab(t)} style={tabStyle(tab===t)}>{l}</button>)}
+      <div className="bg-white border-b border-line flex px-4 overflow-x-auto">
+        {tabs.map(([t,l])=><button key={t} onClick={()=>setTab(t)} className={tabClass(tab===t)}>{l}</button>)}
       </div>
 
-      <div style={{padding:"1.25rem"}}>
+      <div className="p-5">
         {tab==="dashboard"&&<DashboardTab weekly={weekly} selectedDay={selectedDay} onSelectDay={setSelectedDay}
           coverage={coverage} activeCount={activeSessions.length}/>}
         {tab==="sesiones"&&<SessionsTab activeSessions={activeSessions} onReassign={reassignBreak} onEnd={endSession}/>}

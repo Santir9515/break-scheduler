@@ -1,6 +1,6 @@
 import { useState, useCallback } from "react";
 import { usersAPI } from "../../api";
-import { C, card, btn, inp, tH, tD, badgeStyle } from "../../theme";
+import { card, btn, inp, tH, tD, tdBase, tdEmpty, badge } from "../../theme";
 import { WEEK_DAYS, todayES, lunchFor } from "../../lib/time";
 
 const EMPTY_ADV = {name:"",dni:"",password:"",email:"",supervisor:"",startTime:"",endTime:""};
@@ -13,29 +13,30 @@ const FIELDS = [
   {k:"startTime",l:"Entrada",type:"time"},
   {k:"endTime",l:"Salida",type:"time"},
 ];
+const secondary = `${tdBase} text-[12px] text-muted`;
 
 // Formulario de alta / edición de asesor
 function AdvisorForm({advisor,editing,onChange,onSave,onCancel}) {
   return (
-    <div style={{...card,marginBottom:"1.5rem"}}>
-      <div style={{fontSize:14,fontWeight:600,marginBottom:"1rem",color:C.gray900}}>{editing?"Editar asesor":"Nuevo asesor"}</div>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(155px,1fr))",gap:12,marginBottom:12}}>
+    <div className={`${card} mb-6`}>
+      <div className="text-[14px] font-semibold mb-4 text-ink">{editing?"Editar asesor":"Nuevo asesor"}</div>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(155px,1fr))] gap-3 mb-3">
         {FIELDS.map(({k,l,ph,type="text"})=>(
           <div key={k}>
-            <div style={{fontSize:12,color:C.textSec,marginBottom:4,fontWeight:500}}>{l}</div>
-            <input type={type} value={advisor[k]||""} onChange={e=>onChange(k,e.target.value)} placeholder={ph} style={inp}/>
+            <div className="text-[12px] text-muted mb-1 font-medium">{l}</div>
+            <input type={type} value={advisor[k]||""} onChange={e=>onChange(k,e.target.value)} placeholder={ph} className={inp}/>
           </div>
         ))}
       </div>
       {advisor.startTime&&advisor.endTime&&(
-        <div style={{fontSize:12,color:C.textTer,marginBottom:12}}>
+        <div className="text-[12px] text-faint mb-3">
           Almuerzo: {lunchFor(advisor.startTime,advisor.endTime)} min (5 min/hora trabajada)
         </div>
       )}
-      <div style={{display:"flex",gap:8}}>
+      <div className="flex gap-2">
         {editing
-          ?<><button onClick={onSave} style={btn("yellow")}>Guardar cambios</button><button onClick={onCancel} style={btn()}>Cancelar</button></>
-          :<button onClick={onSave} style={btn("yellow")}>Agregar asesor</button>}
+          ?<><button onClick={onSave} className={btn("yellow")}>Guardar cambios</button><button onClick={onCancel} className={btn()}>Cancelar</button></>
+          :<button onClick={onSave} className={btn("yellow")}>Agregar asesor</button>}
       </div>
     </div>
   );
@@ -44,10 +45,10 @@ function AdvisorForm({advisor,editing,onChange,onSave,onCancel}) {
 // Celda de la semana: hora de entrada, OFF o "?" si no hay jornada cargada
 function DayCell({ds,isToday}) {
   return (
-    <td style={{...tD,fontSize:10,padding:"6px 4px",textAlign:"center",background:isToday?"rgba(245,200,0,0.08)":undefined}}>
-      {!ds?<span style={{color:C.textTer}}>?</span>
-        :ds==="OFF"?<span style={{color:C.textTer,fontSize:9}}>OFF</span>
-        :<span style={{color:C.text}}>{ds.start.slice(0,5)}</span>}
+    <td className={`border-b border-page text-[10px] py-1.5 px-1 text-center text-ink ${isToday?"bg-yellow/8":""}`}>
+      {!ds?<span className="text-faint">?</span>
+        :ds==="OFF"?<span className="text-faint text-[9px]">OFF</span>
+        :<span className="text-ink">{ds.start.slice(0,5)}</span>}
     </td>
   );
 }
@@ -100,29 +101,29 @@ export default function AdvisorsTab({advisors,weekly,activeSessions,syncData,sho
       <AdvisorForm advisor={editAdv||newAdv} editing={editing}
         onChange={(k,v)=>(editing?setEditAdv:setNewAdv)(p=>({...p,[k]:v}))}
         onSave={editing?updateAdvisor:addAdvisor} onCancel={()=>setEditAdv(null)}/>
-      <div style={card}>
-        <div style={{fontSize:14,fontWeight:600,marginBottom:"0.75rem",color:C.gray900}}>Asesores registrados ({advisors.length})</div>
-        <div style={{overflowX:"auto"}}>
-          <table style={{width:"100%",borderCollapse:"collapse",minWidth:1100}}>
-            <thead><tr>{["Nombre","Legajo","Email","Supervisor","L","M","X","J","V","S","D","Hoy",""].map(h=><th key={h} style={tH}>{h}</th>)}</tr></thead>
+      <div className={card}>
+        <div className="text-[14px] font-semibold mb-3 text-ink">Asesores registrados ({advisors.length})</div>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse min-w-[1100px]">
+            <thead><tr>{["Nombre","Legajo","Email","Supervisor","L","M","X","J","V","S","D","Hoy",""].map(h=><th key={h} className={tH}>{h}</th>)}</tr></thead>
             <tbody>
               {advisors.length===0?(
-                <tr><td colSpan={13} style={{...tD,textAlign:"center",color:C.textTer,padding:"2rem"}}>Sin asesores. Agregá manualmente o cargá desde Configuración.</td></tr>
+                <tr><td colSpan={13} className={tdEmpty}>Sin asesores. Agregá manualmente o cargá desde Configuración.</td></tr>
               ):advisors.map(u=>{
                 const loggedIn=activeSessions.some(s=>s.userId===u.id);
                 const week=weekly[String(u.dni)]||{};
                 return (
                   <tr key={u.id}>
-                    <td style={{...tD,fontWeight:600}}>{u.name}</td>
-                    <td style={{...tD,fontSize:12,color:C.textSec}}>{u.dni}</td>
-                    <td style={{...tD,fontSize:12,color:C.textSec}}>{u.email||<span style={{color:C.textTer}}>—</span>}</td>
-                    <td style={{...tD,fontSize:12,color:C.textSec}}>{u.supervisor||<span style={{color:C.textTer}}>—</span>}</td>
+                    <td className={`${tD} font-semibold`}>{u.name}</td>
+                    <td className={secondary}>{u.dni}</td>
+                    <td className={secondary}>{u.email||<span className="text-faint">—</span>}</td>
+                    <td className={secondary}>{u.supervisor||<span className="text-faint">—</span>}</td>
                     {WEEK_DAYS.map(day=><DayCell key={day} ds={week[day]} isToday={day===today}/>)}
-                    <td style={tD}><span style={badgeStyle(loggedIn?"success":"info")}>{loggedIn?"Logueado":"Offline"}</span></td>
-                    <td style={tD}>
-                      <div style={{display:"flex",gap:6}}>
-                        <button onClick={()=>setEditAdv({...u})} style={{...btn(),fontSize:11}}>Editar</button>
-                        <button onClick={()=>deleteAdvisor(u.id)} style={{...btn("danger"),fontSize:11}}>Eliminar</button>
+                    <td className={tD}><span className={badge(loggedIn?"success":"info")}>{loggedIn?"Logueado":"Offline"}</span></td>
+                    <td className={tD}>
+                      <div className="flex gap-1.5">
+                        <button onClick={()=>setEditAdv({...u})} className={btn("","sm")}>Editar</button>
+                        <button onClick={()=>deleteAdvisor(u.id)} className={btn("danger","sm")}>Eliminar</button>
                       </div>
                     </td>
                   </tr>

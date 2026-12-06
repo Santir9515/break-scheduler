@@ -1,29 +1,29 @@
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, ResponsiveContainer } from "recharts";
-import { C, complianceColor } from "../../theme";
+import { C, complianceText } from "../../theme";
 
 // Detalle de un intervalo al pasar el mouse
 function CTooltip({active,payload,showPlanned}) {
   if (!active||!payload?.length) return null;
   const d=payload[0]?.payload;
   return (
-    <div style={{background:C.white,border:`1px solid ${C.border}`,borderRadius:8,padding:"10px 14px",fontSize:12,boxShadow:"0 4px 12px rgba(0,0,0,0.1)"}}>
-      <div style={{fontWeight:600,marginBottom:6,color:C.gray900}}>{d?.interval}</div>
-      <div style={{color:C.textSec,marginBottom:4}}>Requeridos: {d?.required}</div>
+    <div className="bg-white border border-line rounded-lg py-2.5 px-3.5 text-[12px] shadow-[0_4px_12px_rgba(0,0,0,0.1)]">
+      <div className="font-semibold mb-1.5 text-ink">{d?.interval}</div>
+      <div className="text-muted mb-1">Requeridos: {d?.required}</div>
       {showPlanned?(
         <>
-          <div style={{display:"flex",justifyContent:"space-between",gap:16,marginBottom:2}}>
-            <span style={{color:C.textSec}}>Logueados: {d?.real}</span>
-            {d?.compReal!=null&&<span style={{fontWeight:600,color:complianceColor(d.compReal)}}>{d.compReal}%</span>}
+          <div className="flex justify-between gap-4 mb-0.5">
+            <span className="text-muted">Logueados: {d?.real}</span>
+            {d?.compReal!=null&&<span className={`font-semibold ${complianceText(d.compReal)}`}>{d.compReal}%</span>}
           </div>
-          <div style={{display:"flex",justifyContent:"space-between",gap:16}}>
-            <span style={{color:C.textTer}}>Planificados: {d?.planned}</span>
-            {d?.compPlan!=null&&<span style={{color:C.textTer}}>{d.compPlan}%</span>}
+          <div className="flex justify-between gap-4">
+            <span className="text-faint">Planificados: {d?.planned}</span>
+            {d?.compPlan!=null&&<span className="text-faint">{d.compPlan}%</span>}
           </div>
         </>
       ):(
         <>
-          <div style={{color:C.textSec,marginBottom:2}}>Activos: {d?.active}</div>
-          {d?.compliance!=null&&<div style={{fontWeight:600,color:complianceColor(d.compliance)}}>Cumplimiento: {d.compliance}%</div>}
+          <div className="text-muted mb-0.5">Activos: {d?.active}</div>
+          {d?.compliance!=null&&<div className={`font-semibold ${complianceText(d.compliance)}`}>Cumplimiento: {d.compliance}%</div>}
         </>
       )}
     </div>
@@ -31,18 +31,19 @@ function CTooltip({active,payload,showPlanned}) {
 }
 
 const LegendLine = ({color,width,dash,children}) => (
-  <span style={{display:"flex",alignItems:"center",gap:6}}>
+  <span className="flex items-center gap-1.5">
     <svg width="20" height="8"><line x1="0" y1="4" x2="20" y2="4" stroke={color} strokeWidth={width} strokeDasharray={dash} strokeLinecap="round"/></svg>
     {children}
   </span>
 );
 
 // Curva de cumplimiento (%). showPlanned: hoy, con jornadas cargadas, suma la curva planificada punteada.
+// Recharts dibuja en SVG: sus colores van en hexadecimal (C).
 export default function ComplianceChart({data,isViewingToday,showPlanned}) {
   return (
     <>
       {showPlanned&&(
-        <div style={{display:"flex",gap:20,marginBottom:8,fontSize:11,color:C.textSec}}>
+        <div className="flex gap-5 mb-2 text-[11px] text-muted">
           <LegendLine color={C.yellowDark} width="2.5">Logueados ahora</LegendLine>
           <LegendLine color={C.gray300} width="2" dash="4 3">Planificados</LegendLine>
         </div>

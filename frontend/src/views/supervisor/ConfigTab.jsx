@@ -1,19 +1,19 @@
 import { usersAPI, schedulesAPI } from "../../api";
-import { C, card, btn } from "../../theme";
+import { card, btn } from "../../theme";
 import { readWorkbook, sheetRows } from "../../lib/excel";
 import { isNominaSheet, parseNominaRows, parseDaySheets, parseRequiredRows } from "../../importers";
 
 // Resume una lista de errores de importación para mostrar en un aviso
 const resumirErrores = errs => errs.slice(0,3).join(" · ")+(errs.length>3?` · y ${errs.length-3} más`:"");
 const TEXT_ROWS = {raw:false,defval:""};
-const title = {fontSize:14,fontWeight:600,marginBottom:"0.75rem",color:C.gray900};
-const help = {fontSize:12,color:C.textSec,marginBottom:12};
+const title = "text-[14px] font-semibold mb-3 text-ink";
+const help = "text-[12px] text-muted mb-3";
 
 // Botón de carga de Excel (input oculto + label)
 const UploadButton = ({id,onChange,variant="yellow",children}) => (
   <>
-    <input type="file" accept=".xlsx,.xls" onChange={onChange} style={{display:"none"}} id={id}/>
-    <label htmlFor={id} style={{...btn(variant),display:"inline-block",cursor:"pointer"}}>{children}</label>
+    <input type="file" accept=".xlsx,.xls" onChange={onChange} className="hidden" id={id}/>
+    <label htmlFor={id} className={`${btn(variant)} inline-block`}>{children}</label>
   </>
 );
 
@@ -85,26 +85,26 @@ export default function ConfigTab({required,syncData,showToast}) {
 
   return (
     <div>
-      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16}}>
-        <div style={card}>
-          <div style={title}>Requerido Claro</div>
-          <div style={help}>Excel con requerido por intervalo (columnas H0000-H2330). El valor × 2 = asesores requeridos.</div>
+      <div className="grid grid-cols-2 gap-4">
+        <div className={card}>
+          <div className={title}>Requerido Claro</div>
+          <div className={help}>Excel con requerido por intervalo (columnas H0000-H2330). El valor × 2 = asesores requeridos.</div>
           <UploadButton id="claro-upload" onChange={onRequiredUpload} variant={required?"":"yellow"}>
             {required?"✓ Requerido cargado — Actualizar":"📂 Cargar Excel Claro"}
           </UploadButton>
-          {required&&<div style={{marginTop:8,fontSize:11,color:C.textTer}}>Días: {Object.keys(required).join(", ")}</div>}
+          {required&&<div className="mt-2 text-[11px] text-faint">Días: {Object.keys(required).join(", ")}</div>}
         </div>
-        <div style={card}>
-          <div style={title}>Carga masiva de jornadas</div>
-          <div style={help}>
+        <div className={card}>
+          <div className={title}>Carga masiva de jornadas</div>
+          <div className={help}>
             Acepta dos formatos: <br/>• Nómina: una hoja con un asesor por fila, columnas DOCUMENTO, APELLIDOS, NOMBRES, EQUIPO y LUNES…DOMINGO ("09:00 - 15:00" u "OFF"). El asesor entra con su DOCUMENTO como usuario y contraseña inicial. <br/>• Una hoja por día (LUNES a DOMINGO) con nombre, entrada, salida, legajo, contraseña, email y supervisor. Los asesores que no figuran en un día quedan de franco (OFF).
           </div>
           <UploadButton id="jornadas-upload" onChange={onJornadasUpload}>📂 Cargar jornadas desde Excel</UploadButton>
         </div>
       </div>
-      <div style={{...card,marginTop:16}}>
-        <div style={title}>Reasignación automática de breaks</div>
-        <div style={{fontSize:12,color:C.textSec}}>
+      <div className={`${card} mt-4`}>
+        <div className={title}>Reasignación automática de breaks</div>
+        <div className="text-[12px] text-muted">
           Cuando un asesor hace un <strong>retiro anticipado</strong> (botón "Finalizar" en Sesiones), el sistema recalcula y reasigna automáticamente los breaks de todos los asesores que aún no tomaron su almuerzo. Los asesores con email configurado reciben también una notificación, y los supervisores configurados en Alertas también son notificados.
         </div>
       </div>

@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { authAPI } from "../api";
-import { C, card, btn, inp } from "../theme";
+import { cardBox, btn, inp } from "../theme";
 import { CLARO_LOGO, VN_LOGO } from "../components/Brand";
 
-const label = {display:"block",fontSize:12,color:C.textSec,marginBottom:5,fontWeight:500};
+const label = "block text-[12px] text-muted mb-1.25 font-medium";
 
 export default function LoginPage({onLogin}) {
   const [dni,setDni]=useState("");
@@ -26,28 +26,28 @@ export default function LoginPage({onLogin}) {
   const onEnter=e=>e.key==="Enter"&&submit();
 
   return (
-    <div style={{minHeight:"100vh",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"2rem",background:C.bgSecondary,fontFamily:"system-ui,sans-serif"}}>
-      <div style={{width:"100%",maxWidth:400}}>
-        <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:16,marginBottom:"2rem"}}>
-          <img src={CLARO_LOGO} alt="Claro" style={{height:44,borderRadius:6}}/>
-          <div style={{width:1,height:36,background:C.border}}/>
-          <img src={VN_LOGO} alt="VN Global" style={{height:36}}/>
+    <div className="min-h-screen flex flex-col items-center justify-center p-8 bg-page">
+      <div className="w-full max-w-100">
+        <div className="flex items-center justify-center gap-4 mb-8">
+          <img src={CLARO_LOGO} alt="Claro" className="h-11 rounded-md"/>
+          <div className="w-px h-9 bg-line"/>
+          <img src={VN_LOGO} alt="VN Global" className="h-9"/>
         </div>
-        <div style={{...card,padding:"2rem"}}>
-          <div style={{textAlign:"center",marginBottom:"1.5rem"}}>
-            <div style={{fontSize:20,fontWeight:600,color:C.gray900,marginBottom:4}}>Break Scheduler</div>
-            <div style={{fontSize:13,color:C.textSec}}>Ingresá con tu legajo y contraseña</div>
+        <div className={`${cardBox} p-8`}>
+          <div className="text-center mb-6">
+            <div className="text-[20px] font-semibold text-ink mb-1">Break Scheduler</div>
+            <div className="text-[13px] text-muted">Ingresá con tu legajo y contraseña</div>
           </div>
-          <div style={{marginBottom:14}}>
-            <label style={label}>Legajo / Usuario</label>
-            <input value={dni} onChange={e=>setDni(e.target.value)} onKeyDown={onEnter} placeholder="Ej: 12345678" style={inp}/>
+          <div className="mb-3.5">
+            <label className={label}>Legajo / Usuario</label>
+            <input value={dni} onChange={e=>setDni(e.target.value)} onKeyDown={onEnter} placeholder="Ej: 12345678" className={inp}/>
           </div>
-          <div style={{marginBottom:18}}>
-            <label style={label}>Contraseña</label>
-            <input type="password" value={pwd} onChange={e=>setPwd(e.target.value)} onKeyDown={onEnter} placeholder="••••••" style={inp}/>
+          <div className="mb-4.5">
+            <label className={label}>Contraseña</label>
+            <input type="password" value={pwd} onChange={e=>setPwd(e.target.value)} onKeyDown={onEnter} placeholder="••••••" className={inp}/>
           </div>
-          {err&&<div style={{fontSize:12,color:C.danger,marginBottom:12,background:C.dangerBg,padding:"8px 10px",borderRadius:6}}>{err}</div>}
-          <button onClick={submit} disabled={loading} style={{...btn("primary"),width:"100%",padding:"11px",fontSize:14,opacity:loading?0.7:1}}>
+          {err&&<div className="text-[12px] text-danger mb-3 bg-danger-bg py-2 px-2.5 rounded-md">{err}</div>}
+          <button onClick={submit} disabled={loading} className={`${btn("primary","block")} ${loading?"opacity-70":""}`}>
             {loading?"Ingresando...":"Ingresar"}
           </button>
         </div>

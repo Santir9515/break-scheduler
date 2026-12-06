@@ -1,10 +1,11 @@
-import { C, card, btn, tH, tD, badgeStyle } from "../../theme";
+import { card, btn, tH, tdBase, badge } from "../../theme";
 import { todayES } from "../../lib/time";
 import { readWorkbook, sheetRows } from "../../lib/excel";
 import { analyzeCmsRows, hhmm } from "../../lib/cms";
 
 const SEVERITY_BADGE = {danger:"danger",warning:"warning",info:"info"};
 const fmtMins = m => `${Math.floor(m/60)}h${String(m%60).padStart(2,"0")}m`;
+const cellCls = `${tdBase} text-[12px] text-ink`;
 
 // Carga del reporte de logueos de Avaya CMS y su análisis contra las jornadas
 export default function CmsTab({cmsData,setCmsData,advisors,weekly,showToast}) {
@@ -25,51 +26,51 @@ export default function CmsTab({cmsData,setCmsData,advisors,weekly,showToast}) {
 
   return (
     <div>
-      <div style={{marginBottom:"1rem"}}>
-        <div style={{fontSize:15,fontWeight:600,color:C.gray900}}>Análisis CMS Avaya</div>
-        <div style={{fontSize:12,color:C.textSec,marginTop:3}}>Cargá el reporte de logueos del CMS para analizar cumplimiento real.</div>
+      <div className="mb-4">
+        <div className="text-[15px] font-semibold text-ink">Análisis CMS Avaya</div>
+        <div className="text-[12px] text-muted mt-0.75">Cargá el reporte de logueos del CMS para analizar cumplimiento real.</div>
       </div>
-      <div style={{...card,marginBottom:"1rem"}}>
-        <div style={{fontSize:13,fontWeight:600,marginBottom:8,color:C.gray900}}>Cargar reporte CMS</div>
-        <div style={{fontSize:12,color:C.textSec,marginBottom:12}}>
+      <div className={`${card} mb-4`}>
+        <div className="text-[13px] font-semibold mb-2 text-ink">Cargar reporte CMS</div>
+        <div className="text-[12px] text-muted mb-3">
           Excel exportado desde Avaya CMS Supervisor, con una fila por logueo. Las columnas se reconocen por su encabezado:
           agente (Agent / Agent Name / Login ID: legajo, DNI o nombre como figura en la app), Login Time, Logout Time y, opcional, Date.
           Si no hay encabezados reconocibles se usan las columnas A (agente), D (login), F (logout) y G (fecha).
         </div>
-        <input type="file" accept=".xlsx,.xls" onChange={onUpload} style={{display:"none"}} id="logueo-upload"/>
-        <label htmlFor="logueo-upload" style={{...btn("yellow"),display:"inline-block",cursor:"pointer"}}>
+        <input type="file" accept=".xlsx,.xls" onChange={onUpload} className="hidden" id="logueo-upload"/>
+        <label htmlFor="logueo-upload" className={`${btn("yellow")} inline-block`}>
           📂 Cargar Excel CMS
         </label>
       </div>
       {cmsData&&(
-        <div style={card}>
-          <div style={{fontSize:13,fontWeight:600,marginBottom:"0.75rem",color:C.gray900}}>
+        <div className={card}>
+          <div className="text-[13px] font-semibold mb-3 text-ink">
             Resultados — {cmsData.total} agentes analizados · {cmsData.alerts.length} con alertas · fecha {cmsData.date}
           </div>
           {!cmsData.byHeader&&(
-            <div style={{fontSize:12,color:C.warning,marginBottom:"0.75rem"}}>
+            <div className="text-[12px] text-warning mb-3">
               ⚠ No se reconocieron los encabezados; se leyeron las columnas A, D y F.
             </div>
           )}
-          <div style={{overflowX:"auto"}}>
-            <table style={{width:"100%",borderCollapse:"collapse",minWidth:760}}>
-              <thead><tr>{["Agente","Jornada plan.","Logueos","Primer login","Último logout","Trabajado","Alertas"].map(h=><th key={h} style={tH}>{h}</th>)}</tr></thead>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse min-w-[760px]">
+              <thead><tr>{["Agente","Jornada plan.","Logueos","Primer login","Último logout","Trabajado","Alertas"].map(h=><th key={h} className={tH}>{h}</th>)}</tr></thead>
               <tbody>{cmsData.summary.map(r=>(
                 <tr key={r.agentId}>
-                  <td style={{...tD,fontWeight:600,fontSize:12}}>
+                  <td className={`${cellCls} font-semibold`}>
                     {r.name}
-                    {r.name!==r.agentId&&<div style={{fontSize:11,color:C.textTer,fontWeight:400}}>{r.agentId}</div>}
+                    {r.name!==r.agentId&&<div className="text-[11px] text-faint font-normal">{r.agentId}</div>}
                   </td>
-                  <td style={{...tD,fontSize:12,color:C.textSec}}>{r.plannedStart!=null?`${hhmm(r.plannedStart)}–${hhmm(r.plannedEnd%1440)}`:"—"}</td>
-                  <td style={{...tD,fontSize:12}}>{r.sessions.length}</td>
-                  <td style={{...tD,fontSize:12}}>{hhmm(r.firstLogin)}</td>
-                  <td style={{...tD,fontSize:12}}>{hhmm(r.lastLogout)}</td>
-                  <td style={{...tD,fontSize:12}}>{fmtMins(r.totalWorked)}</td>
-                  <td style={{...tD,fontSize:12}}>
+                  <td className={`${tdBase} text-[12px] text-muted`}>{r.plannedStart!=null?`${hhmm(r.plannedStart)}–${hhmm(r.plannedEnd%1440)}`:"—"}</td>
+                  <td className={cellCls}>{r.sessions.length}</td>
+                  <td className={cellCls}>{hhmm(r.firstLogin)}</td>
+                  <td className={cellCls}>{hhmm(r.lastLogout)}</td>
+                  <td className={cellCls}>{fmtMins(r.totalWorked)}</td>
+                  <td className={cellCls}>
                     {r.alerts.length===0
-                      ?<span style={badgeStyle("success")}>Sin alertas</span>
-                      :<div style={{display:"flex",flexDirection:"column",gap:4,alignItems:"flex-start"}}>
-                        {r.alerts.map((a,i)=><span key={i} style={badgeStyle(SEVERITY_BADGE[a.severity])}>{a.msg}</span>)}
+                      ?<span className={badge("success")}>Sin alertas</span>
+                      :<div className="flex flex-col gap-1 items-start">
+                        {r.alerts.map((a,i)=><span key={i} className={badge(SEVERITY_BADGE[a.severity])}>{a.msg}</span>)}
                       </div>}
                   </td>
                 </tr>

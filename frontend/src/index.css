@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+/* Paleta VN Global. Se quitan los colores de Tailwind para usar solo los de la marca. */
+@theme {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-white: #ffffff;
+  --color-black: #000000;
+
+  --color-yellow: #f5c800;
+  --color-yellow-dark: #d4aa00;
+  --color-yellow-light: #fff8dc;
+  --color-yellow-line: #e8d878;
+
+  --color-ink: #2d2d2d;        /* texto principal y barra superior */
+  --color-ink-soft: #555555;
+  --color-muted: #717171;      /* texto secundario */
+  --color-faint: #a0a0a0;      /* texto terciario */
+  --color-line: #e5e5e5;       /* bordes */
+  --color-line-strong: #cccccc;
+  --color-page: #f7f7f7;       /* fondo de la app */
+  --color-subtle: #efefef;
+
+  --color-danger: #d64545;
+  --color-danger-bg: #fef2f2;
+  --color-danger-line: #fca5a5;
+  --color-success: #2e7d32;
+  --color-success-bg: #f0fdf4;
+  --color-success-line: #86efac;
+  --color-warning: #92600a;
+  --color-warning-light: #fef3c7;
+  --color-warning-bg: #fffbeb;
+  --color-warning-line: #fde68a;
+  --color-info: #1d5fa8;
+  --color-info-bg: #eff6ff;
+  --color-info-line: #bfdbfe;
+  --color-action: #3b82f6;     /* botón "Guardar" de la planificación */
+
+  --font-sans: system-ui, sans-serif;
+}
+
+@layer base {
+  /* Se mantiene el interlineado normal del navegador (el diseño está pensado con él) */
+  html { line-height: normal; }
+  body { margin: 0; }
+  /* Texto de ejemplo de los campos: gris claro, para que no parezca un valor cargado */
+  ::placeholder { color: #757575; }
+}

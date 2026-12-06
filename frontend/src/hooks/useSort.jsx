@@ -1,7 +1,7 @@
 import { useState, useCallback, useMemo } from "react";
 
 // Orden de una tabla al hacer click en los encabezados.
-// thProps(col, style) da las props del <th>; icon(col) la flecha de orden.
+// thProps(col, className) da las props del <th>; icon(col) la flecha de orden.
 export function useSort(data, defaultKey='', defaultDir='asc') {
   const [sortKey, setSortKey] = useState(defaultKey);
   const [sortDir, setSortDir] = useState(defaultDir);
@@ -23,13 +23,13 @@ export function useSort(data, defaultKey='', defaultDir='asc') {
     });
   }, [data, sortKey, sortDir]);
 
-  const thProps = useCallback((col, style={}) => ({
+  const thProps = useCallback((col, className='') => ({
     onClick: () => toggle(col),
-    style: {...style, cursor:'pointer', userSelect:'none', whiteSpace:'nowrap'},
+    className: `${className} cursor-pointer select-none whitespace-nowrap`,
     'data-sort': col,
   }), [toggle]);
 
-  const icon = (col) => <span style={{opacity:sortKey===col?1:0.3,marginLeft:4,fontSize:10}}>
+  const icon = (col) => <span className={`ml-1 text-[10px] ${sortKey===col?"":"opacity-30"}`}>
     {sortKey===col?(sortDir==='asc'?'↑':'↓'):'↕'}
   </span>;
 

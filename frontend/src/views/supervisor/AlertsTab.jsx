@@ -1,31 +1,31 @@
-import { C, card } from "../../theme";
+import { card, cardBox } from "../../theme";
 import { fmtClock } from "../../lib/time";
 
 // Reasignaciones de break generadas al finalizar sesiones
 export default function AlertsTab({alerts}) {
   return (
     <div>
-      <div style={{marginBottom:"1rem"}}>
-        <div style={{fontSize:15,fontWeight:600,color:C.gray900}}>Alertas</div>
-        <div style={{fontSize:12,color:C.textSec,marginTop:3}}>Notificaciones de reasignación de breaks y eventos importantes.</div>
+      <div className="mb-4">
+        <div className="text-[15px] font-semibold text-ink">Alertas</div>
+        <div className="text-[12px] text-muted mt-0.75">Notificaciones de reasignación de breaks y eventos importantes.</div>
       </div>
       {alerts.length===0?(
-        <div style={{...card,textAlign:"center",padding:"3rem",color:C.textTer}}>
-          <div style={{fontSize:32,marginBottom:8}}>✅</div>
-          <div style={{fontWeight:600}}>Sin alertas pendientes</div>
+        <div className={`${cardBox} text-center p-12 text-faint`}>
+          <div className="text-[32px] mb-2">✅</div>
+          <div className="font-semibold">Sin alertas pendientes</div>
         </div>
       ):(
-        <div style={card}>
+        <div className={card}>
           {alerts.map((a,i)=>(
-            <div key={a.id||i} style={{padding:"12px 0",borderBottom:i<alerts.length-1?`1px solid ${C.border}`:"none"}}>
-              <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
-                <span style={{fontSize:13,fontWeight:600,color:C.gray900}}>
+            <div key={a.id||i} className={`py-3 ${i<alerts.length-1?"border-b border-line":""}`}>
+              <div className="flex justify-between mb-1">
+                <span className="text-[13px] font-semibold text-ink">
                   {a.type==="reassignment"?"🔄 Break reasignado":"⚠ Alerta"}
                 </span>
-                <span style={{fontSize:11,color:C.textTer}}>{fmtClock(a.timestamp)}</span>
+                <span className="text-[11px] text-faint">{fmtClock(a.timestamp)}</span>
               </div>
               {a.type==="reassignment"&&(
-                <div style={{fontSize:12,color:C.textSec}}>
+                <div className="text-[12px] text-muted">
                   <strong>{a.leaving}</strong> finalizó su sesión. Breaks reasignados: {a.changed?.map(c=>`${c.name} → ${c.breakStart}`).join(", ")}
                 </div>
               )}

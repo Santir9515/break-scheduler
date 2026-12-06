@@ -1,4 +1,4 @@
-import { C, card, btn, tH, tD, badgeStyle } from "../../theme";
+import { card, btn, tH, tD, tdBase, tdEmpty, badge } from "../../theme";
 import { t2m, nowMins, todayES, breakEndOf, fmtClock } from "../../lib/time";
 
 function SessionRow({s,onReassign,onEnd}) {
@@ -8,20 +8,20 @@ function SessionRow({s,onReassign,onEnd}) {
   const minsLeft=!s.breakAssigned?Math.max(0,30-minsLogged):null;
   return (
     <tr>
-      <td style={{...tD,fontWeight:600}}>{s.name}</td>
-      <td style={{...tD,fontSize:12,color:C.textSec}}>{s.dni}</td>
-      <td style={{...tD,fontSize:12,color:C.textSec}}>{s.startTime}–{s.endTime}</td>
-      <td style={{...tD,fontSize:12}}>{fmtClock(s.loginTime)} <span style={{color:C.textTer}}>({minsLogged}m)</span></td>
-      <td style={tD}>
+      <td className={`${tD} font-semibold`}>{s.name}</td>
+      <td className={`${tdBase} text-[12px] text-muted`}>{s.dni}</td>
+      <td className={`${tdBase} text-[12px] text-muted`}>{s.startTime}–{s.endTime}</td>
+      <td className={`${tdBase} text-[12px] text-ink`}>{fmtClock(s.loginTime)} <span className="text-faint">({minsLogged}m)</span></td>
+      <td className={tD}>
         {s.breakAssigned&&s.breakStart
-          ?<span style={{fontSize:12,fontWeight:500,color:isOnBreak?C.warning:C.gray900}}>{s.breakStart}–{breakEndOf(s.breakStart,s.lunchMins)}</span>
-          :<span style={{fontSize:12,color:C.textTer}}>{minsLeft!=null?`~${minsLeft}m para asignar`:"Pendiente"}</span>}
+          ?<span className={`text-[12px] font-medium ${isOnBreak?"text-warning":"text-ink"}`}>{s.breakStart}–{breakEndOf(s.breakStart,s.lunchMins)}</span>
+          :<span className="text-[12px] text-faint">{minsLeft!=null?`~${minsLeft}m para asignar`:"Pendiente"}</span>}
       </td>
-      <td style={tD}><span style={badgeStyle(isOnBreak?"warning":s.breakAssigned?"success":"info")}>{isOnBreak?"En almuerzo":s.breakAssigned?"Activo":"Esperando break"}</span></td>
-      <td style={tD}>
-        <div style={{display:"flex",gap:6}}>
-          <button onClick={()=>onReassign(s.id)} style={{...btn(),fontSize:11}}>Reasignar</button>
-          <button onClick={()=>onEnd(s.id)} style={{...btn("danger"),fontSize:11}}>Finalizar</button>
+      <td className={tD}><span className={badge(isOnBreak?"warning":s.breakAssigned?"success":"info")}>{isOnBreak?"En almuerzo":s.breakAssigned?"Activo":"Esperando break"}</span></td>
+      <td className={tD}>
+        <div className="flex gap-1.5">
+          <button onClick={()=>onReassign(s.id)} className={btn("","sm")}>Reasignar</button>
+          <button onClick={()=>onEnd(s.id)} className={btn("danger","sm")}>Finalizar</button>
         </div>
       </td>
     </tr>
@@ -31,17 +31,17 @@ function SessionRow({s,onReassign,onEnd}) {
 export default function SessionsTab({activeSessions,onReassign,onEnd}) {
   return (
     <div>
-      <div style={{marginBottom:"1rem"}}>
-        <div style={{fontSize:15,fontWeight:600,color:C.gray900}}>Sesiones activas — {todayES()}</div>
-        <div style={{fontSize:12,color:C.textSec,marginTop:3}}>Refresco automático cada 10 segundos · Al finalizar una sesión los breaks se reasignan automáticamente</div>
+      <div className="mb-4">
+        <div className="text-[15px] font-semibold text-ink">Sesiones activas — {todayES()}</div>
+        <div className="text-[12px] text-muted mt-0.75">Refresco automático cada 10 segundos · Al finalizar una sesión los breaks se reasignan automáticamente</div>
       </div>
-      <div style={card}>
-        <div style={{overflowX:"auto"}}>
-          <table style={{width:"100%",borderCollapse:"collapse",minWidth:720}}>
-            <thead><tr>{["Asesor","Legajo","Jornada","Login","Break","Estado",""].map(h=><th key={h} style={tH}>{h}</th>)}</tr></thead>
+      <div className={card}>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse min-w-[720px]">
+            <thead><tr>{["Asesor","Legajo","Jornada","Login","Break","Estado",""].map(h=><th key={h} className={tH}>{h}</th>)}</tr></thead>
             <tbody>
               {activeSessions.length===0
-                ?<tr><td colSpan={7} style={{...tD,textAlign:"center",color:C.textTer,padding:"2rem"}}>Sin sesiones activas en este momento</td></tr>
+                ?<tr><td colSpan={7} className={tdEmpty}>Sin sesiones activas en este momento</td></tr>
                 :activeSessions.map(s=><SessionRow key={s.id} s={s} onReassign={onReassign} onEnd={onEnd}/>)}
             </tbody>
           </table>
