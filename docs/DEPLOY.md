@@ -1,6 +1,6 @@
 # Despliegue en un servidor propio
 
-Requisitos del servidor: Linux (Ubuntu 22.04/24.04 recomendado), **2 GB de RAM** mínimo para ~500 asesores (4 GB cómodo), puertos 80 y 443 abiertos, y un dominio/subdominio con registro DNS **A** apuntando a la IP del servidor.
+Requisitos del servidor: Linux (Ubuntu 22.04/24.04 recomendado), **2 GB de RAM** mínimo para ~500 asesores (4 GB cómodo), puertos 80 y 443 abiertos, y un dominio con dos registros DNS **A** apuntando a la IP del servidor: el dominio (`breaks.tudominio.com`) y su comodín (`*.breaks.tudominio.com`), para los subdominios de cada cliente y el panel.
 
 ## 1. Instalar Docker
 
@@ -27,6 +27,7 @@ Completar en `.env`:
 | `JWT_SECRET` | `openssl rand -hex 48` |
 | `BOOTSTRAP_TENANT_SLUG` / `NAME` | identificador y nombre de la organización (ej. `claro` / `Claro Argentina`) |
 | `BOOTSTRAP_ADMIN_PASSWORD` | clave del primer supervisor (usuario `admin`) |
+| `PLATFORM_ADMIN_PASSWORD` | clave del administrador de la plataforma (usuario `admin` en `admin.breaks.tudominio.com`), mínimo 10 caracteres. Vacío = sin panel de clientes |
 
 ## 3. Levantar
 
@@ -67,13 +68,29 @@ La web es una PWA. En Chrome/Edge (PC) o Chrome/Safari (celular), abrir la URL y
 
 ## Varios clientes (multi-organización)
 
-Cada cliente es una fila en `tenants` con su propio `slug` y sus usuarios. Para un cliente más: crear el tenant, su campaña y su supervisor, y construir el frontend con su `VITE_TENANT_SLUG` (un subdominio por cliente). Esa automatización está en la hoja de ruta.
+Cada cliente tiene su subdominio y sus propios usuarios, jornadas y breaks; una misma instalación los atiende a todos.
+
+| Dirección | Qué es |
+|---|---|
+| `breaks.tudominio.com` | el cliente original (`BOOTSTRAP_TENANT_SLUG`), como siempre |
+| `<slug>.breaks.tudominio.com` | cada cliente nuevo |
+| `admin.breaks.tudominio.com` | panel de la plataforma: alta, listado y activación de clientes |
+
+**Alta de un cliente:** entrar al panel con `PLATFORM_ADMIN_USER` / `PLATFORM_ADMIN_PASSWORD`, completar nombre, identificador (será el subdominio), legajo y contraseña inicial del supervisor. El supervisor entra por su subdominio y en el primer ingreso elige su propia contraseña; después carga asesores y requerido como siempre.
+
+**Certificados:** Caddy saca el de cada subdominio la primera vez que alguien entra (tarda unos segundos), y solo si la API confirma que es un cliente activo o el panel. No hace falta tocar el DNS por cada cliente: alcanza con el comodín.
+
+**Desactivar un cliente:** desde el panel. Sus usuarios quedan afuera enseguida (aunque tuvieran la sesión abierta), se cierran sus sesiones de trabajo y su subdominio deja de obtener certificados nuevos. Los datos se conservan y se puede volver a activar.
+
+> El administrador de la plataforma se crea **solo si no hay ninguno**; cambiar `PLATFORM_ADMIN_PASSWORD` después no modifica la clave existente.
 
 ## Problemas frecuentes
 
 | Síntoma | Causa probable |
 |---|---|
 | Caddy no emite certificado | El DNS no apunta al servidor o los puertos 80/443 están cerrados |
+| Un subdominio de cliente no abre (error de certificado) | Falta el registro comodín `*.dominio`, o el cliente no existe / está inactivo en el panel |
+| "Organización no encontrada" | El subdominio no corresponde a un cliente activo |
 | `Definí JWT_SECRET en .env` | Falta una variable obligatoria |
 | La API reinicia en bucle | Ver `docker compose logs api` (clave de base de datos, JWT débil) |
 | Horarios corridos | Revisar `TZ` en `.env` |

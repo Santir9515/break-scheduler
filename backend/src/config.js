@@ -12,6 +12,9 @@ const config = {
     .split(',').map(s => s.trim()).filter(Boolean),
   defaultAdvisorPassword: process.env.DEFAULT_ADVISOR_PASSWORD || '',
   assignDelayMins: parseInt(process.env.ASSIGN_DELAY_MINS || '30', 10),
+  // Dominio base: el cliente original entra por acá; los demás por <slug>.<dominio base>
+  baseDomain: (process.env.BASE_DOMAIN || 'localhost').trim().toLowerCase(),
+  defaultTenantSlug: process.env.BOOTSTRAP_TENANT_SLUG || 'demo',
   db: {
     host: process.env.DB_HOST || 'localhost',
     port: parseInt(process.env.DB_PORT || '5432', 10),

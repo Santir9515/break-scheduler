@@ -14,6 +14,8 @@ export const getSocket = vi.fn(()=>fakeSocket);
 export const disconnectSocket = vi.fn();
 
 export const authAPI = { login:vi.fn(), me:vi.fn(), changePassword:vi.fn(), logout:vi.fn() };
+export const tenantAPI = { current:vi.fn(()=>Promise.resolve({kind:"tenant",slug:"demo",name:"Demo"})) };
+export const platformAPI = { hasToken:vi.fn(()=>false), login:vi.fn(), me:vi.fn(), logout:vi.fn(), tenants:vi.fn(), createTenant:vi.fn(), updateTenant:vi.fn() };
 export const usersAPI = { list:vi.fn(), create:vi.fn(), update:vi.fn(), remove:vi.fn(), bulk:vi.fn() };
 export const sessionsAPI = { create:vi.fn(), me:vi.fn(), list:vi.fn(), end:vi.fn() };
 export const breaksAPI = { assign:vi.fn() };

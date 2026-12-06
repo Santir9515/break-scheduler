@@ -9,7 +9,7 @@ import SupervisorView from "./views/supervisor/SupervisorView";
 // Raíz: valida el token guardado, maneja login/logout y elige la vista según el rol.
 // El asesor confirma su jornada antes de entrar (eso crea su sesión en el servidor).
 // Con la contraseña inicial pendiente de cambio, primero se pide elegir una propia.
-export default function App() {
+export default function App({tenant}) {
   const [auth,setAuth]=useState(null);
   const [ready,setReady]=useState(false);
   const [pendingLogin,setPendingLogin]=useState(null); // {user, todaySchedule}
@@ -85,7 +85,7 @@ export default function App() {
     />
   );
 
-  if (!auth) return <LoginPage onLogin={requestLogin}/>;
+  if (!auth) return <LoginPage onLogin={requestLogin} tenantName={tenant?.name}/>;
   if (auth.user.role==="supervisor") return <SupervisorView auth={auth} onLogout={logout}/>;
   return <AdvisorView auth={auth} onLogout={logout}/>;
 }

@@ -56,6 +56,22 @@ async function main() {
        VALUES($1,$2,$3,'Administrador',$4,'supervisor')`, [tn.id, cp.id, dni, hash]);
     console.log(`Bootstrap listo: tenant "${slug}", supervisor "${dni}"`);
   }
+
+  // Bootstrap del administrador de la plataforma (panel de clientes): solo si no hay ninguno y está configurado
+  const pa = await pool.query('SELECT 1 FROM platform_admins LIMIT 1');
+  const paPwd = process.env.PLATFORM_ADMIN_PASSWORD;
+  if (!pa.rowCount && paPwd) {
+    if (paPwd.length < 10 || (config.isProd && paPwd.includes('cambiar_esto'))) {
+      throw new Error('PLATFORM_ADMIN_PASSWORD debe tener al menos 10 caracteres y no ser el valor de ejemplo');
+    }
+    const user = (process.env.PLATFORM_ADMIN_USER || 'admin').trim().toLowerCase();
+    await pool.query(
+      `INSERT INTO platform_admins(username, name, password_hash) VALUES($1,'Administrador de plataforma',$2)`,
+      [user, await bcrypt.hash(paPwd, config.bcryptCost)]);
+    console.log(`Administrador de plataforma creado: "${user}"`);
+  } else if (!pa.rowCount) {
+    console.log('Sin administrador de plataforma: definí PLATFORM_ADMIN_PASSWORD para dar de alta clientes desde el panel');
+  }
   await pool.end();
 }
 

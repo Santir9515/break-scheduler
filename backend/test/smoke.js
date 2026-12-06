@@ -3,12 +3,15 @@
 const BASE = process.env.BASE || 'http://localhost:3001';
 const SLUG = process.env.SLUG || 'demo';
 const ADMIN_PWD = process.env.ADMIN_PWD;
+const PLATFORM_PWD = process.env.PLATFORM_PWD; // PLATFORM_ADMIN_PASSWORD de la API (sin esto se saltea esa parte)
 const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 let pass = 0, fail = 0;
 const ok = (c, m) => { c ? pass++ : (fail++, console.log('  ✗', m)); if (c) console.log('  ✓', m); };
-const call = async (method, path, token, body) => {
+// host: simula entrar por otro dominio (Caddy manda el original en X-Forwarded-Host)
+const call = async (method, path, token, body, host) => {
   const r = await fetch(BASE + path, {
-    method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(host ? { 'X-Forwarded-Host': host } : {}) },
     body: body ? JSON.stringify(body) : undefined });
   let data = null; try { data = await r.json(); } catch {}
   return { status: r.status, data };
@@ -153,6 +156,62 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
   const supId = (await call('GET', '/api/auth/me', sup)).data.id;
   r = await call('DELETE', `/api/users/${supId}`, sup); ok(r.status === 400, 'no se puede borrar a sí mismo');
   r = await call('GET', '/api/users', sup); ok(r.data.every(u => u.supervisor !== undefined), 'users incluye alias supervisor');
+
+  if (PLATFORM_PWD) {
+    console.log('Plataforma: alta de clientes y subdominios');
+    const D = process.env.BASE_DOMAIN || 'localhost';
+    r = await call('POST', '/api/platform/login', null, { username: 'admin', password: 'mala-clave' });
+    ok(r.status === 401, 'login de plataforma con clave incorrecta → 401');
+    r = await call('POST', '/api/platform/login', null, { username: 'admin', password: PLATFORM_PWD });
+    ok(r.status === 200 && r.data.token, 'login de plataforma');
+    const pt = r.data.token;
+    r = await call('GET', '/api/platform/tenants', sup); ok(r.status === 401, 'un supervisor no entra al panel');
+    r = await call('GET', '/api/users', pt); ok(r.status === 401, 'el token de plataforma no sirve en un cliente');
+    r = await call('GET', '/api/platform/tenants', pt);
+    ok(r.status === 200 && r.data.some(t => t.slug === SLUG && t.isDefault && t.advisors > 0), 'lista clientes con conteos');
+
+    r = await call('POST', '/api/platform/tenants', pt, { name: 'X', slug: 'Mal Slug', adminDni: 's1', adminPassword: 'inicial1' });
+    ok(r.status === 400, 'identificador inválido → 400');
+    r = await call('POST', '/api/platform/tenants', pt, { name: 'X', slug: 'admin', adminDni: 's1', adminPassword: 'inicial1' });
+    ok(r.status === 400 && /reservado/.test(r.data.error), 'identificador reservado → 400');
+    const nuevo = { name: 'Cliente Dos', slug: 'cliente2', adminDni: 'sup2', adminName: 'Sofi Dos', adminPassword: 'inicial1' };
+    r = await call('POST', '/api/platform/tenants', pt, nuevo);
+    ok(r.status === 201 && r.data.url === `https://cliente2.${D}`, 'alta de cliente con su subdominio');
+    const c2 = r.data.id;
+    r = await call('POST', '/api/platform/tenants', pt, nuevo); ok(r.status === 409, 'identificador repetido → 409');
+
+    const tls = async d => (await call('GET', `/api/tls-check?domain=${d}`)).status;
+    ok(await tls(`cliente2.${D}`) === 200 && await tls(`admin.${D}`) === 200 && await tls(D) === 200, 'certificado: cliente, panel y base aprobados');
+    ok(await tls(`noexiste.${D}`) === 404 && await tls('otro.com') === 404 && await tls('') === 404, 'certificado: dominios ajenos rechazados');
+
+    r = await call('GET', '/api/tenant', null, null, `cliente2.${D}`);
+    ok(r.data?.kind === 'tenant' && r.data.slug === 'cliente2' && r.data.name === 'Cliente Dos', 'el subdominio identifica al cliente');
+    r = await call('GET', '/api/tenant', null, null, D); ok(r.data?.slug === SLUG, 'el dominio base sigue siendo del cliente original');
+    r = await call('GET', '/api/tenant', null, null, `admin.${D}`); ok(r.data?.kind === 'platform', 'admin.<dominio> es el panel');
+    r = await call('GET', '/api/tenant', null, null, `noexiste.${D}`); ok(r.status === 404, 'subdominio sin cliente → 404');
+
+    r = await call('POST', '/api/auth/login', null, { dni: 'admin', password: ADMIN_PWD, tenantSlug: SLUG }, `cliente2.${D}`);
+    ok(r.status === 401, 'en un subdominio manda el subdominio, no el tenantSlug enviado');
+    r = await call('POST', '/api/auth/login', null, { dni: 'sup2', password: 'inicial1' }, `admin.${D}`);
+    ok(r.status === 400, 'en el panel no se entra como usuario de un cliente');
+    r = await call('POST', '/api/auth/login', null, { dni: 'sup2', password: 'inicial1' }, `cliente2.${D}`);
+    ok(r.status === 200 && r.data.user.role === 'supervisor' && r.data.user.mustChangePassword, 'el supervisor nuevo entra y debe cambiar la contraseña');
+    r = await call('POST', '/api/auth/change-password', r.data.token, { currentPassword: 'inicial1', newPassword: 'Propia-sup2' });
+    const s2tok = r.data.token;
+    r = await call('GET', '/api/users', s2tok);
+    ok(r.status === 200 && r.data.length === 1 && r.data[0].dni === 'sup2', 'el cliente nuevo solo ve sus usuarios');
+    r = await call('GET', '/api/sessions', s2tok); ok(r.status === 200 && r.data.length === 0, 'y no ve sesiones de otros clientes');
+
+    r = await call('PATCH', `/api/platform/tenants/${c2}`, pt, { active: false }); ok(r.status === 200 && r.data.active === false, 'desactivar cliente');
+    r = await call('GET', '/api/users', s2tok); ok(r.status === 401, 'cliente desactivado: el token abierto deja de servir');
+    r = await call('POST', '/api/auth/login', null, { dni: 'sup2', password: 'Propia-sup2' }, `cliente2.${D}`);
+    ok(r.status === 401, 'cliente desactivado: no puede entrar');
+    ok(await tls(`cliente2.${D}`) === 404, 'cliente desactivado: sin certificado nuevo');
+    r = await call('PATCH', `/api/platform/tenants/${c2}`, pt, { active: true }); ok(r.status === 200, 'reactivar cliente');
+    r = await call('POST', '/api/auth/login', null, { dni: 'sup2', password: 'Propia-sup2' }, `cliente2.${D}`);
+    ok(r.status === 200, 'reactivado: vuelve a entrar');
+    r = await call('PATCH', '/api/platform/tenants/no-es-uuid', pt, { active: false }); ok(r.status === 404, 'id inválido → 404');
+  } else console.log('(sin PLATFORM_PWD: se saltea la prueba de plataforma)');
 
   console.log(`\n${pass} OK, ${fail} fallas`);
   process.exit(fail ? 1 : 0);

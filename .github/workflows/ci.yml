@@ -44,6 +44,7 @@ jobs:
       PORT: 3001
       BOOTSTRAP_TENANT_SLUG: ci
       BOOTSTRAP_ADMIN_PASSWORD: Ci-admin-123456
+      PLATFORM_ADMIN_PASSWORD: Ci-plataforma-123456
       DEFAULT_ADVISOR_PASSWORD: claro123   # la prueba de punta a punta lo usa para loguear asesores
     steps:
       - uses: actions/checkout@v4
@@ -63,7 +64,7 @@ jobs:
           for i in $(seq 30); do curl -fs localhost:3001/health && exit 0; sleep 1; done
           cat api.log; exit 1
       - name: Prueba de punta a punta
-        run: BASE=http://localhost:3001 SLUG=ci ADMIN_PWD=Ci-admin-123456 npm run test:smoke
+        run: BASE=http://localhost:3001 SLUG=ci ADMIN_PWD=Ci-admin-123456 PLATFORM_PWD=Ci-plataforma-123456 npm run test:smoke
       - name: Log de la API
         if: failure()
         run: cat api.log

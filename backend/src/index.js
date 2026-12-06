@@ -8,22 +8,30 @@ const jwt = require('jsonwebtoken');
 const config = require('./config');
 const { pool } = require('./db');
 const { supervisorsRoom } = require('./lib/breakService');
+const { isOwnOrigin } = require('./lib/tenantHost');
+const { isTenantActive } = require('./lib/tenantStatus');
+const { setTenantCheck } = require('./middleware/auth');
+
+setTenantCheck(isTenantActive);
 
 const app = express();
 app.set('trust proxy', 1); // detrás de Caddy
 const server = http.createServer(app);
 
 const corsOrigin = (origin, cb) => {
-  if (!origin || config.frontendUrls.includes(origin)) return cb(null, true);
+  // FRONTEND_URL, el dominio base y los subdominios de clientes (admin.<dominio> incluido)
+  if (!origin || config.frontendUrls.includes(origin) || isOwnOrigin(origin, config.baseDomain)) return cb(null, true);
   cb(new Error('Origen no permitido por CORS'));
 };
 
 // ── Socket.io: autenticado con el mismo JWT; cada tenant en su sala ──
 const io = new Server(server, { cors: { origin: corsOrigin, methods: ['GET', 'POST'] } });
-io.use((socket, next) => {
+io.use(async (socket, next) => {
   try {
     const u = jwt.verify(socket.handshake.auth?.token || '', config.jwtSecret);
     if (u.mustChangePassword) throw new Error('cambio de contraseña pendiente');
+    if (!u.tenantId || u.role === 'platform') throw new Error('token sin organización');
+    if (!(await isTenantActive(u.tenantId))) throw new Error('organización inactiva');
     socket.data.tenantId = u.tenantId;
     socket.data.role = u.role;
     next();
@@ -45,6 +53,7 @@ const loginLimiter = rateLimit({
   message: { error: 'Demasiados intentos. Probá de nuevo en unos minutos.' },
 });
 app.use('/api/auth/login', loginLimiter);
+app.use('/api/platform/login', loginLimiter);
 app.use('/api', rateLimit({ windowMs: 60_000, limit: 600, standardHeaders: true, legacyHeaders: false }));
 
 // ── Rutas ──
@@ -54,6 +63,8 @@ app.use('/api/sessions', require('./routes/sessions'));
 app.use('/api/breaks', require('./routes/breaks'));
 app.use('/api/schedules', require('./routes/schedules'));
 app.use('/api/planned', require('./routes/planned'));
+app.use('/api/platform', require('./routes/platform').router);
+app.use('/api', require('./routes/tenant').router);
 
 app.get('/health', async (req, res) => {
   try { await pool.query('SELECT 1'); res.json({ ok: true, ts: new Date() }); }

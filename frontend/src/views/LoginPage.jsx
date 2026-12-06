@@ -5,7 +5,7 @@ import { CLARO_LOGO, VN_LOGO } from "../components/Brand";
 
 const label = "block text-[12px] text-muted mb-1.25 font-medium";
 
-export default function LoginPage({onLogin}) {
+export default function LoginPage({onLogin,tenantName}) {
   const [dni,setDni]=useState("");
   const [pwd,setPwd]=useState("");
   const [err,setErr]=useState("");
@@ -36,6 +36,7 @@ export default function LoginPage({onLogin}) {
         <div className={`${cardBox} p-8`}>
           <div className="text-center mb-6">
             <div className="text-[20px] font-semibold text-ink mb-1">Break Scheduler</div>
+            {tenantName&&<div className="text-[13px] font-medium text-ink mb-1">{tenantName}</div>}
             <div className="text-[13px] text-muted">Ingresá con tu legajo y contraseña</div>
           </div>
           <div className="mb-3.5">

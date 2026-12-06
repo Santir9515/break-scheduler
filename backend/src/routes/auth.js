@@ -5,6 +5,7 @@ const { signToken, authenticate } = require('../middleware/auth');
 const { handle } = require('../middleware/handle');
 const { dayNameToday } = require('../lib/time');
 const { hashPwd, newPasswordProblem } = require('../lib/passwords');
+const { tenantSlugFor } = require('./tenant');
 
 // Hash dummy para igualar tiempos cuando el usuario no existe
 const DUMMY = bcrypt.hashSync('dummy-password', 10);
@@ -36,13 +37,16 @@ const userWithTenant = async id => (await query(
   `SELECT u.*, c.name AS campaign_name, t.name AS tenant_name FROM users u
    JOIN tenants t ON t.id = u.tenant_id
    LEFT JOIN campaigns c ON c.id = u.campaign_id
-   WHERE u.id=$1 AND u.active=true`, [id])).rows[0];
+   WHERE u.id=$1 AND u.active=true AND t.active=true`, [id])).rows[0];
 
+// El cliente sale del subdominio; en el dominio base, del tenantSlug enviado o el cliente original
 router.post('/login', handle(async (req, res) => {
-  const { dni, password, tenantSlug } = req.body || {};
-  if (typeof dni !== 'string' || typeof password !== 'string' || typeof tenantSlug !== 'string') {
-    return res.status(400).json({ error: 'dni, password y tenantSlug son requeridos' });
+  const { dni, password } = req.body || {};
+  const tenantSlug = tenantSlugFor(req, req.body?.tenantSlug);
+  if (typeof dni !== 'string' || typeof password !== 'string') {
+    return res.status(400).json({ error: 'dni y password son requeridos' });
   }
+  if (!tenantSlug) return res.status(400).json({ error: 'Este dominio es el panel de la plataforma: entrá por el de tu organización' });
   const { rows: [tenant] } = await query('SELECT id, name FROM tenants WHERE slug=$1 AND active=true', [tenantSlug]);
   const { rows: [user] } = tenant ? await query(
     `SELECT u.*, c.name AS campaign_name FROM users u

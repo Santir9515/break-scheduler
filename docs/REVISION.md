@@ -32,7 +32,9 @@ Alcance: `break-scheduler.jsx` (frontend, 2189 líneas, versión de la PC de San
 - App instalable (PWA).
 - Cambio de contraseña obligatorio en el primer ingreso (y después de un blanqueo), exigido también por el servidor.
 - Aviso al supervisor (en vivo y en Alertas) de toda reasignación de breaks: cierre del asesor, de otro supervisor o automático por sesión vencida.
+- Varios clientes en una instalación: panel de plataforma (`admin.<dominio>`) para dar de alta y desactivar clientes, un subdominio por cliente y certificados HTTPS bajo demanda.
 - CI con GitHub Actions: pruebas de backend y frontend, prueba de punta a punta e imágenes Docker en cada push.
 
 ## Pendiente (hoja de ruta)
-- Alta de nuevos clientes (tenants) desde la app y un subdominio por cliente.
+- Marca por cliente: los logos de Claro y VN Global están fijos en el login y el encabezado.
+- Panel de plataforma: cambio de la propia contraseña y alta de más administradores (hoy hay uno, creado desde `.env`).

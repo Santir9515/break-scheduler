@@ -36,19 +36,19 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Definí JWT_SECRET en .env}
       BCRYPT_COST: ${BCRYPT_COST:-10}
       FRONTEND_URL: https://${SITE_ADDRESS}
+      BASE_DOMAIN: ${SITE_ADDRESS}
       BOOTSTRAP_TENANT_NAME: ${BOOTSTRAP_TENANT_NAME:-Demo}
       BOOTSTRAP_TENANT_SLUG: ${BOOTSTRAP_TENANT_SLUG:-demo}
       BOOTSTRAP_ADMIN_DNI: ${BOOTSTRAP_ADMIN_DNI:-admin}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Definí BOOTSTRAP_ADMIN_PASSWORD en .env}
+      PLATFORM_ADMIN_USER: ${PLATFORM_ADMIN_USER:-admin}
+      PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:-}
       DEFAULT_ADVISOR_PASSWORD: ${DEFAULT_ADVISOR_PASSWORD:-}
       ASSIGN_DELAY_MINS: ${ASSIGN_DELAY_MINS:-30}
     networks: [internal]
 
   web:
-    build:
-      context: ./frontend
-      args:
-        VITE_TENANT_SLUG: ${BOOTSTRAP_TENANT_SLUG:-demo}
+    build: ./frontend
     restart: unless-stopped
     depends_on: [api]
     environment:

@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App.jsx';
+import Root from './Root.jsx';
 import { btn } from './theme';
 import './index.css';
 
@@ -20,5 +20,5 @@ class ErrorBoundary extends React.Component {
 }
 
 createRoot(document.getElementById('root')).render(
-  <ErrorBoundary><App /></ErrorBoundary>
+  <ErrorBoundary><Root /></ErrorBoundary>
 );

@@ -3,12 +3,14 @@ import { io } from 'socket.io-client';
 
 // Vacío = mismo origen (en producción Caddy enruta /api y /socket.io al backend)
 const API_URL = import.meta.env.VITE_API_URL || '';
-const TENANT_SLUG = import.meta.env.VITE_TENANT_SLUG || 'demo';
+// La organización sale del dominio (<cliente>.<dominio>); el servidor la resuelve. admin.<dominio> es el panel.
+const PLATFORM_TOKEN = 'bsched_platform_token';
+const isPlatformUrl = url => String(url||'').startsWith('/api/platform');
 
 const api = axios.create({ baseURL: API_URL, timeout: 30000 });
 
 api.interceptors.request.use(cfg => {
-  const token = localStorage.getItem('bsched_token');
+  const token = localStorage.getItem(isPlatformUrl(cfg.url) ? PLATFORM_TOKEN : 'bsched_token');
   if (token) cfg.headers.Authorization = `Bearer ${token}`;
   return cfg;
 });
@@ -17,9 +19,10 @@ api.interceptors.request.use(cfg => {
 api.interceptors.response.use(
   r => r,
   err => {
-    if (err.response?.status === 401 && !err.config?.url?.includes('/auth/login')) {
-      localStorage.removeItem('bsched_token');
-      sessionStorage.removeItem('bsched_auth');
+    const url = err.config?.url || '';
+    if (err.response?.status === 401 && !url.endsWith('/login')) {
+      if (isPlatformUrl(url)) localStorage.removeItem(PLATFORM_TOKEN);
+      else { localStorage.removeItem('bsched_token'); sessionStorage.removeItem('bsched_auth'); }
       window.location.reload();
     }
     return Promise.reject(err?.response?.data || err);
@@ -42,7 +45,7 @@ export const disconnectSocket = () => { _socket?.disconnect(); _socket = null; }
 
 export const authAPI = {
   login: async (dni, password) => {
-    const { data } = await api.post('/api/auth/login', { dni, password, tenantSlug: TENANT_SLUG });
+    const { data } = await api.post('/api/auth/login', { dni, password });
     localStorage.setItem('bsched_token', data.token);
     return data; // { token, user, todaySchedule }
   },
@@ -58,6 +61,26 @@ export const authAPI = {
     sessionStorage.removeItem('bsched_auth');
     disconnectSocket();
   },
+};
+
+// Organización del dominio actual: { kind: 'tenant', slug, name } | { kind: 'platform' }; 404 si no existe
+export const tenantAPI = {
+  current: async () => (await api.get('/api/tenant')).data,
+};
+
+// Panel de la plataforma (admin.<dominio>): alta y activación de clientes
+export const platformAPI = {
+  hasToken: () => !!localStorage.getItem(PLATFORM_TOKEN),
+  login: async (username, password) => {
+    const { data } = await api.post('/api/platform/login', { username, password });
+    localStorage.setItem(PLATFORM_TOKEN, data.token);
+    return data.admin;
+  },
+  me: async () => (await api.get('/api/platform/me')).data,
+  logout: () => localStorage.removeItem(PLATFORM_TOKEN),
+  tenants: async () => (await api.get('/api/platform/tenants')).data,
+  createTenant: async t => (await api.post('/api/platform/tenants', t)).data,
+  updateTenant: async (id, changes) => (await api.patch(`/api/platform/tenants/${id}`, changes)).data,
 };
 
 export const usersAPI = {

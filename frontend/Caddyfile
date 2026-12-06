@@ -1,6 +1,15 @@
-# SITE_ADDRESS = dominio público (HTTPS automático con Let's Encrypt),
-# "localhost" para probar en tu PC, o ":80" para HTTP plano detrás de otro proxy.
-{$SITE_ADDRESS:localhost} {
+# SITE_ADDRESS = dominio base (HTTPS automático con Let's Encrypt), o "localhost" para probar en tu PC.
+# Cada cliente entra por <slug>.SITE_ADDRESS y el panel de la plataforma por admin.SITE_ADDRESS:
+# hace falta un registro DNS comodín *.SITE_ADDRESS apuntando al servidor.
+{
+	# Certificados bajo demanda para los subdominios: Caddy pregunta a la API si el dominio es de un
+	# cliente activo (o el panel) antes de pedirlo, así nadie puede hacerle pedir certificados al azar.
+	on_demand_tls {
+		ask http://api:3001/api/tls-check
+	}
+}
+
+(app) {
 	encode zstd gzip
 
 	@backend path /api/* /socket.io/* /health
@@ -23,4 +32,17 @@
 	# El service worker y el index no deben quedar cacheados para que las actualizaciones lleguen
 	@shell path /sw.js /index.html /registerSW.js /manifest.webmanifest
 	header @shell Cache-Control "no-cache"
+}
+
+# Dominio base: el cliente original (certificado normal, se pide al arrancar)
+{$SITE_ADDRESS:localhost} {
+	import app
+}
+
+# Subdominios: un certificado por cliente, la primera vez que alguien entra
+*.{$SITE_ADDRESS:localhost} {
+	tls {
+		on_demand
+	}
+	import app
 }
