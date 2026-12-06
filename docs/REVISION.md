@@ -46,4 +46,6 @@ Alcance: `break-scheduler.jsx` (frontend, 2189 líneas, versión de la PC de San
 - CI con GitHub Actions: pruebas de backend y frontend, prueba de punta a punta e imágenes Docker en cada push.
 
 ## Pendiente (hoja de ruta)
-- Sin pendientes por ahora.
+- Planificación con turnos nocturnos: al planificar los breaks del día siguiente solo se cuentan las jornadas de ese día; el nocturno programado para la noche anterior (por ejemplo 22–06) no cuenta en la madrugada del plan. Mismo arreglo que ya tienen los breaks del día (línea de tiempo continua con los días vecinos), pero en `planDay`.
+- Avisos al supervisor persistentes: las alertas de reasignación y de "sin horario de break" viajan solo por el socket y se guardan en el navegador; si el supervisor no tiene la pantalla abierta en ese momento, no las ve. Guardarlas en el servidor (tabla de alertas por cliente) y cargarlas al entrar.
+- Supervisor en el celular (menor): se puede usar, pero la barra de pestañas y las tablas se desplazan de costado. Los supervisores trabajan en computadora; mejorar solo si hace falta.
