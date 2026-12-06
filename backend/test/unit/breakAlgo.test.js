@@ -1,7 +1,7 @@
 // Pruebas del algoritmo de asignación de break (función pura)
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { INTERVALS, coveredIdxs, buildActiveMap, pickBreak } = require('../../src/lib/breakAlgo');
+const { INTERVALS, coveredIdxs, activeAt, pickBreak } = require('../../src/lib/breakAlgo');
 const { t2m } = require('../../src/lib/time');
 
 const idx = hhmm => t2m(hhmm) / 30;
@@ -15,26 +15,41 @@ test('coveredIdxs: intervalos que toca un break, con vuelta a medianoche', () =>
   assert.deepEqual(coveredIdxs(t2m('23:30'), 45), [idx('23:30'), 0]);
 });
 
-test('buildActiveMap: cuenta presentes, descuenta el break y excluye al propio asesor', () => {
-  const a = buildActiveMap([shift('a', '08:00', '17:00', '12:00'), shift('b', '08:00', '17:00'), shift('me', '08:00', '17:00')], 'me');
-  assert.equal(a[idx('07:30')], 0);
-  assert.equal(a[idx('08:00')], 2);
-  assert.equal(a[idx('12:00')], 1);   // 'a' en break 12:00–12:45
-  assert.equal(a[idx('12:30')], 1);
-  assert.equal(a[idx('13:00')], 2);
-  assert.equal(a[idx('17:00')], 0);   // el fin del turno no cuenta
+// Presentes (sin el propio asesor) en un minuto absoluto del día del asesor
+const at = (others, hhmm, plusDays = 0) => activeAt(others, 'me', t2m(hhmm) + plusDays * 1440);
+
+test('activeAt: cuenta presentes, descuenta el break y excluye al propio asesor', () => {
+  const o = [shift('a', '08:00', '17:00', '12:00'), shift('b', '08:00', '17:00'), shift('me', '08:00', '17:00')];
+  assert.equal(at(o, '07:30'), 0);
+  assert.equal(at(o, '08:00'), 2);
+  assert.equal(at(o, '12:00'), 1);   // 'a' en break 12:00–12:45
+  assert.equal(at(o, '12:30'), 1);
+  assert.equal(at(o, '13:00'), 2);
+  assert.equal(at(o, '17:00'), 0);   // el fin del turno no cuenta
 });
 
-test('buildActiveMap: turno que cruza medianoche, con break después de las 00:00', () => {
-  const a = buildActiveMap([shift('n', '22:00', '06:00', '02:00', 40)]);
-  assert.equal(a[idx('21:30')], 0);
-  assert.equal(a[idx('22:00')], 1);
-  assert.equal(a[idx('00:00')], 1);
-  assert.equal(a[idx('02:00')], 0);
-  assert.equal(a[idx('02:30')], 0);
-  assert.equal(a[idx('03:00')], 1);
-  assert.equal(a[idx('05:30')], 1);
-  assert.equal(a[idx('06:00')], 0);
+test('activeAt: turno que cruza medianoche, con break después de las 00:00', () => {
+  const o = [shift('n', '22:00', '06:00', '02:00', 40)];
+  assert.equal(at(o, '21:30'), 0);
+  assert.equal(at(o, '22:00'), 1);
+  assert.equal(at(o, '00:00', 1), 1);
+  assert.equal(at(o, '02:00', 1), 0);
+  assert.equal(at(o, '02:30', 1), 0);
+  assert.equal(at(o, '03:00', 1), 1);
+  assert.equal(at(o, '05:30', 1), 1);
+  assert.equal(at(o, '06:00', 1), 0);
+  // y NO "en círculo": a las 05:00 del mismo día ese turno todavía no empezó
+  assert.equal(at(o, '05:00'), 0);
+});
+
+test('activeAt: turnos de otros días según su offset', () => {
+  const ayer = { ...shift('n', '22:00', '06:00'), offset: -1440 };
+  const manana = { ...shift('m', '05:00', '13:00'), offset: 1440 };
+  assert.equal(at([ayer], '05:30'), 1);         // el nocturno de ayer sigue hoy a la madrugada
+  assert.equal(at([ayer], '06:00'), 0);
+  assert.equal(at([ayer], '23:00'), 0);         // y no vuelve a la noche de hoy
+  assert.equal(at([manana], '05:30'), 0);       // el de mañana no está hoy
+  assert.equal(at([manana], '05:30', 1), 1);    // pero sí mañana a la madrugada
 });
 
 test('pickBreak: sin almuerzo no asigna', () => {
@@ -105,3 +120,26 @@ test('breakAlreadyStarted: turno nocturno de ayer, visto después de medianoche'
 test('breakAlreadyStarted: sesión de una fecha futura todavía no empezó', () => {
   assert.equal(breakAlreadyStarted({ start: '09:00', breakStart: '09:30' }, TOM, T, m('23:00')), false);
 });
+
+// ── Turnos que cruzan días (casos donde el cálculo anterior elegía otro horario) ──
+const req1 = reqBetween('00:00', '24:00', 1);
+
+test('pickBreak: cuenta el nocturno de ayer que sigue trabajando a la madrugada', () => {
+  const others = [{ ...shift('n', '22:00', '06:00'), offset: -1440 }, shift('d', '06:00', '14:00')];
+  // (el servicio antes ni siquiera traía las sesiones de ayer: eso lo cubre breakService.test.js)
+  assert.equal(pickBreak('me', '03:00', '11:00', 40, others, req1), '04:30');
+});
+
+test('pickBreak: un nocturno de hoy no cuenta a la madrugada de hoy (no "en círculo")', () => {
+  const others = [shift('n', '22:00', '06:00'), shift('d', '06:00', '14:00')];
+  // antes el nocturno de hoy parecía presente a las 04:30 y el break iba ahí, dejando el intervalo vacío
+  assert.equal(pickBreak('me', '03:00', '11:00', 40, others, req1), '06:00');
+});
+
+test('pickBreak: después de medianoche usa el requerido del día siguiente', () => {
+  const hoy = reqBetween('00:00', '02:00', 1);   // madrugada del día del turno (ya pasó)
+  const manana = {};                              // la madrugada siguiente no pide a nadie
+  assert.equal(pickBreak('me', '22:00', '06:00', 40, [], hoy, manana), '23:30');
+  assert.equal(pickBreak('me', '22:00', '06:00', 40, [], hoy), '02:00'); // sin el del día siguiente: el anterior
+});
+

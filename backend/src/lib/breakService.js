@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const { pickBreak } = require('./breakAlgo');
-const { t2m, m2t, dayNameOf, nowMins, todayISO, lunchFor } = require('./time');
+const { t2m, m2t, dayNameOf, nowMins, todayISO, lunchFor, addDays } = require('./time');
 
 // Bloqueo de PostgreSQL hasta el fin de la transacción, por clave de texto
 const advisoryLock = (client, key) => client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
@@ -18,23 +18,35 @@ const requiredMap = async (client, tenantId, campaignId, dayName) => {
   return m;
 };
 
-// Sesiones activas de una fecha, con su break actual (formato interno del algoritmo)
+// Sesiones activas de la fecha y de los días vecinos (un turno nocturno de ayer sigue trabajando hoy
+// a la madrugada, y uno de hoy puede seguir mañana), con su break actual. dayDate: fecha de la sesión.
 const activeSessionsOf = async (client, tenantId, dateISO) => {
   const { rows } = await client.query(
-    `SELECT s.id, s.user_id, s.actual_start, s.actual_end, s.lunch_mins, s.login_time,
+    `SELECT s.id, s.user_id, s.day_date, s.actual_start, s.actual_end, s.lunch_mins, s.login_time,
             u.campaign_id, b.break_start, b.id AS break_id
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      LEFT JOIN breaks b ON b.session_id = s.id
-     WHERE s.tenant_id=$1 AND s.day_date=$2 AND s.active = true`,
-    [tenantId, dateISO]);
+     WHERE s.tenant_id=$1 AND s.day_date BETWEEN $2 AND $3 AND s.active = true`,
+    [tenantId, addDays(dateISO, -1), addDays(dateISO, 1)]);
   return rows.map(r => ({
-    sessionId: r.id, userId: r.user_id, campaignId: r.campaign_id,
+    sessionId: r.id, userId: r.user_id, campaignId: r.campaign_id, dayDate: r.day_date,
     start: r.actual_start.slice(0, 5), end: r.actual_end.slice(0, 5),
     lunchMins: r.lunch_mins, loginTime: r.login_time,
     breakStart: r.break_start ? r.break_start.slice(0, 5) : null, breakId: r.break_id,
   }));
 };
+
+// Las demás sesiones ubicadas en la línea de tiempo de `me` (offset en minutos por día de diferencia)
+const relativeTo = (all, me) => all.map(s => ({
+  ...s, offset: Math.round((Date.parse(s.dayDate) - Date.parse(me.dayDate)) / 86400000) * 1440,
+}));
+
+// Requerido del día del turno y del siguiente (lo posterior a medianoche se compara con el del día siguiente)
+const requiredMapsFor = async (client, tenantId, s) => [
+  await requiredMap(client, tenantId, s.campaignId, dayNameOf(s.dayDate)),
+  await requiredMap(client, tenantId, s.campaignId, dayNameOf(addDays(s.dayDate, 1))),
+];
 
 const saveBreak = async (client, s, tenantId, breakStart, reason) => {
   const breakEnd = m2t(t2m(breakStart) + s.lunchMins);
@@ -62,8 +74,8 @@ const assignForSession = async (client, tenantId, sessionId, { force = false, re
     const { rows: [b] } = await client.query('SELECT * FROM breaks WHERE session_id=$1', [sessionId]);
     return { row: b, created: false };
   }
-  const reqMap = await requiredMap(client, tenantId, me.campaignId, dayNameOf(sess.day_date));
-  const bs = pickBreak(me.userId, me.start, me.end, me.lunchMins, all, reqMap);
+  const [reqMap, reqNext] = await requiredMapsFor(client, tenantId, me);
+  const bs = pickBreak(me.userId, me.start, me.end, me.lunchMins, relativeTo(all, me), reqMap, reqNext);
   if (!bs) return null;
   const row = await saveBreak(client, me, tenantId, bs, force ? reason : 'auto_assign');
   return { row, created: true, userId: me.userId };
@@ -80,7 +92,8 @@ const breakAlreadyStarted = ({ start, breakStart }, dateISO, today, nm) => {
   return bsm <= nm + days * 1440;
 };
 
-// Reasigna los breaks que todavía no empezaron (se llama al terminar una sesión)
+// Reasigna los breaks que todavía no empezaron (se llama al terminar una sesión). Revisa las sesiones
+// de la fecha y de los días vecinos: si se va un nocturno de ayer, puede cambiar la madrugada de hoy.
 const reassignPending = async (client, tenantId, dateISO = todayISO()) => {
   await lock(client, tenantId);
   const all = await activeSessionsOf(client, tenantId, dateISO);
@@ -89,9 +102,9 @@ const reassignPending = async (client, tenantId, dateISO = todayISO()) => {
   const changed = [];
   for (const s of all) {
     if (!s.breakStart) continue;                       // sin break: lo asigna el job
-    if (breakAlreadyStarted(s, dateISO, today, nm)) continue; // ya empezó o pasó
-    const reqMap = await requiredMap(client, tenantId, s.campaignId, dayNameOf(dateISO));
-    const nb = pickBreak(s.userId, s.start, s.end, s.lunchMins, all, reqMap);
+    if (breakAlreadyStarted(s, s.dayDate, today, nm)) continue; // ya empezó o pasó
+    const [reqMap, reqNext] = await requiredMapsFor(client, tenantId, s);
+    const nb = pickBreak(s.userId, s.start, s.end, s.lunchMins, relativeTo(all, s), reqMap, reqNext);
     if (nb && nb !== s.breakStart) {
       const row = await saveBreak(client, s, tenantId, nb, 'auto_logout');
       s.breakStart = nb;
@@ -178,5 +191,5 @@ const emitReassigned = (io, tenantId, alert) => alert && io?.to(supervisorsRoom(
 module.exports = {
   assignForSession, reassignPending, planDay, activeSessionsOf, requiredMap,
   breakEvent, emitAssigned, lock, advisoryLock,
-  supervisorsRoom, reassignmentAlert, emitReassigned, breakAlreadyStarted,
+  supervisorsRoom, reassignmentAlert, emitReassigned, breakAlreadyStarted, relativeTo,
 };

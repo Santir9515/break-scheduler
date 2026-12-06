@@ -10,33 +10,37 @@ const coveredIdxs = (startM, durM) => {
   return r;
 };
 
-// others: [{ userId, start, end, lunchMins, breakStart|null }]
-const buildActiveMap = (others, excludeUserId) => {
-  const a = new Array(48).fill(0);
-  for (const s of others) {
-    if (s.userId === excludeUserId) continue;
-    const sm = t2m(s.start);
-    let em = t2m(s.end);
-    if (em <= sm) em += 1440;
-    const bsm = s.breakStart ? t2m(s.breakStart) : null;
-    const bem = bsm != null ? bsm + s.lunchMins : null;
-    for (let i = 0; i < 48; i++) {
-      const is = i * 30;
-      // el turno puede cruzar medianoche: probamos el intervalo y su equivalente +24h
-      for (const t of [is, is + 1440]) {
-        if (sm <= t && t < em) {
-          if (bsm != null && ((bsm <= t && t < bem) || (bsm <= t - 1440 && t - 1440 < bem))) continue;
-          a[i]++;
-          break;
-        }
-      }
-    }
-  }
-  return a;
+// Todo se mide en minutos absolutos desde las 00:00 del día del asesor al que se le busca break
+// (puede pasar de 1440 si su turno cruza la medianoche). Cada otra sesión trae `offset`: 1440 × días de
+// diferencia con ese día (-1440 = turno de ayer, +1440 = de mañana; sin offset, mismo día).
+// Rango absoluto [inicio, fin) de una sesión y su break, corridos por su offset
+const spanOf = s => {
+  const off = s.offset || 0;
+  const sm = t2m(s.start);
+  let em = t2m(s.end);
+  if (em <= sm) em += 1440;
+  let bsm = s.breakStart ? t2m(s.breakStart) : null;
+  if (bsm != null && bsm < sm) bsm += 1440; // break después de medianoche
+  return { sm: sm + off, em: em + off, bsm: bsm != null ? bsm + off : null, bem: bsm != null ? bsm + off + s.lunchMins : null };
 };
 
-// reqMap: { "00:00": 4, ... }. Devuelve 'HH:MM' o null.
-const pickBreak = (userId, start, end, lunchMins, others, reqMap) => {
+// Cuántos de los otros están trabajando (no en break) en el minuto absoluto t
+const activeAt = (others, excludeUserId, t) => {
+  let n = 0;
+  for (const s of others) {
+    if (s.userId === excludeUserId) continue;
+    const { sm, em, bsm, bem } = spanOf(s);
+    if (t < sm || t >= em) continue;
+    if (bsm != null && bsm <= t && t < bem) continue;
+    n++;
+  }
+  return n;
+};
+
+// others: [{ userId, start, end, lunchMins, breakStart|null, offset? }]
+// reqMap: { "00:00": 4, ... } del día del turno; reqMapNext: el del día siguiente (para lo posterior a
+// medianoche; si no se pasa, se usa el mismo). Devuelve 'HH:MM' o null.
+const pickBreak = (userId, start, end, lunchMins, others, reqMap, reqMapNext = reqMap) => {
   if (!lunchMins) return null;
   const sm = t2m(start);
   let em = t2m(end);
@@ -49,14 +53,19 @@ const pickBreak = (userId, start, end, lunchMins, others, reqMap) => {
     return m2t(Math.max(sm + 90, Math.min(c, em - lunchMins - 90)));
   }
 
-  const oa = buildActiveMap(others, userId);
+  const cache = new Map(); // presentes por intervalo absoluto
+  const presentAt = t => {
+    if (!cache.has(t)) cache.set(t, activeAt(others, userId, t));
+    return cache.get(t);
+  };
   let best = null, bestScore = Infinity;
   for (let slot = Math.ceil(earliest / 30) * 30; slot <= Math.floor(latest / 30) * 30; slot += 30) {
     let score = 0;
-    for (const idx of coveredIdxs(slot, lunchMins)) {
-      const req = reqMap[INTERVALS[idx]] || 0;
+    for (let i = Math.floor(slot / 30); i < Math.ceil((slot + lunchMins) / 30); i++) {
+      const t = i * 30;
+      const req = (t >= 1440 ? reqMapNext : reqMap)[INTERVALS[((i % 48) + 48) % 48]] || 0;
       if (!req) continue;
-      const after = oa[idx];
+      const after = presentAt(t);
       if (after < req) score += (req - after) * 1000;
       else if (after === req) score += 1;
     }
@@ -65,4 +74,4 @@ const pickBreak = (userId, start, end, lunchMins, others, reqMap) => {
   return m2t(best != null ? best : Math.ceil(earliest / 30) * 30);
 };
 
-module.exports = { INTERVALS, pickBreak, buildActiveMap, coveredIdxs };
+module.exports = { INTERVALS, pickBreak, activeAt, coveredIdxs };
