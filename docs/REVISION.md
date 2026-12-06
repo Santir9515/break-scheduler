@@ -36,7 +36,10 @@ Alcance: `break-scheduler.jsx` (frontend, 2189 líneas, versión de la PC de San
 - Panel de plataforma: cambio de la propia contraseña, alta, blanqueo y baja de administradores; los tokens anteriores a un cambio de contraseña dejan de servir.
 - Las sesiones abiertas de un usuario se cortan enseguida si cambia su contraseña, se la blanquean o lo dan de baja (antes seguían sirviendo hasta vencer, 12 h).
 - Marca por cliente: cada organización sube su logo desde el panel (sin logo se muestra su nombre); ya no hay logos fijos.
+- "Mi contraseña" para supervisores y asesores: cambian su contraseña cuando quieren, sin perder la vista ni la jornada; las sesiones en otros dispositivos se cierran.
 - CI con GitHub Actions: pruebas de backend y frontend, prueba de punta a punta e imágenes Docker en cada push.
 
 ## Pendiente (hoja de ruta)
-- Sin pendientes por ahora.
+- Borrar un cliente desde el panel (hoy solo se puede desactivar; los de prueba quedan en la base).
+- Prueba de punta a punta del aviso de reasignaciones por el socket (que llegue solo a los supervisores); hoy está cubierto con pruebas unitarias.
+- README: la descripción todavía presenta el proyecto como "VN Global × Claro"; actualizarla a plataforma para varios clientes.

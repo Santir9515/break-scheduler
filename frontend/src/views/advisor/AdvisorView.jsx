@@ -11,7 +11,7 @@ import BreakCountdown from "./BreakCountdown";
 const sectionTitle = "text-[12px] text-muted mb-4 font-semibold uppercase tracking-[0.5px]";
 const banner = "border-2 rounded-[10px] py-4 px-5 mb-4";
 
-export default function AdvisorView({auth,onLogout}) {
+export default function AdvisorView({auth,onLogout,onChangePassword}) {
   const [toast,showToast]=useToast(6000);
   const {session,tick,reassigned,closeReassigned}=useAdvisorSession(auth.user,showToast);
 
@@ -54,6 +54,7 @@ export default function AdvisorView({auth,onLogout}) {
             <div className="text-[18px] font-semibold text-yellow">{fmtClock(new Date())}</div>
             <div className="text-[11px] text-white/60">Login: {fmtClock(session.loginTime)}</div>
           </div>
+          {onChangePassword&&<button onClick={onChangePassword} className={headerBtn}>Mi contraseña</button>}
           <button onClick={onLogout} className={headerBtn}>Cerrar sesión</button>
         </div>
       </div>

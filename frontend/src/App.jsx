@@ -14,6 +14,8 @@ export default function App() {
   const [ready,setReady]=useState(false);
   const [pendingLogin,setPendingLogin]=useState(null); // {user, todaySchedule}
   const [mustChange,setMustChange]=useState(null);     // {user, todaySchedule}: falta cambiar la contraseña
+  const [changingPwd,setChangingPwd]=useState(false);  // "Mi contraseña" (cambio voluntario)
+  const [pwdChanged,setPwdChanged]=useState(false);    // aviso después del cambio voluntario
 
   useEffect(()=>{
     const token=localStorage.getItem("bsched_token");
@@ -86,6 +88,24 @@ export default function App() {
   );
 
   if (!auth) return <LoginPage onLogin={requestLogin}/>;
-  if (auth.user.role==="supervisor") return <SupervisorView auth={auth} onLogout={logout}/>;
-  return <AdvisorView auth={auth} onLogout={logout}/>;
+  const viewProps={auth,onLogout:logout,onChangePassword:()=>setChangingPwd(true)};
+  return (
+    <>
+      {auth.user.role==="supervisor"?<SupervisorView {...viewProps}/>:<AdvisorView {...viewProps}/>}
+      {/* Encima de la vista (no la reemplaza): la sesión de trabajo, el socket y los timers siguen andando */}
+      {changingPwd&&(
+        <div className="fixed inset-0 z-[9998] overflow-auto">
+          <ChangePasswordPage user={auth.user} title="Mi contraseña" intro="Elegí una contraseña nueva."
+            cancelLabel="Volver" onLogout={()=>setChangingPwd(false)}
+            onChanged={user=>{ setAuth(a=>({...a,user:{...a.user,...user}})); setChangingPwd(false); setPwdChanged(true); }}/>
+        </div>
+      )}
+      {pwdChanged&&(
+        <div role="status" className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[9999] bg-ink text-white text-[13px] py-2.5 px-4 rounded-lg shadow-lg flex items-center gap-3">
+          Contraseña cambiada. Las sesiones abiertas en otros dispositivos se cerraron.
+          <button onClick={()=>setPwdChanged(false)} className="text-yellow cursor-pointer bg-transparent">OK</button>
+        </div>
+      )}
+    </>
+  );
 }

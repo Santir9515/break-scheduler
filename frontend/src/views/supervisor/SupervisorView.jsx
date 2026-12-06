@@ -20,7 +20,7 @@ const tabClass = active =>
   `py-2.5 px-4 border-b-2 bg-transparent cursor-pointer text-[13px] whitespace-nowrap transition-all duration-150 ${
     active?"border-yellow text-ink font-semibold":"border-transparent text-muted font-normal"}`;
 
-export default function SupervisorView({auth,onLogout}) {
+export default function SupervisorView({auth,onLogout,onChangePassword}) {
   const [tab,setTab]=useState("dashboard");
   const [selectedDay,setSelectedDay]=useState(todayES());
   const [cmsData,setCmsData]=useState(null); // se guarda acá para no perderlo al cambiar de pestaña
@@ -77,6 +77,7 @@ export default function SupervisorView({auth,onLogout}) {
         <div className="flex-1"/>
         <span className="text-[12px] text-white/60">{fmtClock(new Date())} · {auth.user.name}</span>
         <button onClick={()=>syncData(true)} className={headerBtn}>↻</button>
+        {onChangePassword&&<button onClick={onChangePassword} className={headerBtn}>Mi contraseña</button>}
         <button onClick={onLogout} className={headerBtn}>Cerrar sesión</button>
       </div>
 

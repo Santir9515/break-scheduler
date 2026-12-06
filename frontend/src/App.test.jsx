@@ -135,4 +135,38 @@ describe("App", () => {
     expect(await screen.findByText("Elegí tu contraseña")).toBeInTheDocument();
     expect(connectSocket).not.toHaveBeenCalled();
   });
+
+  it("\"Mi contraseña\": el supervisor la cambia sin perder la sesión ni la vista", async () => {
+    const user=userEvent.setup();
+    localStorage.setItem("bsched_token","t");
+    authAPI.me.mockResolvedValue(SUPERVISOR);
+    authAPI.changePassword.mockResolvedValue({token:"t2",user:{...SUPERVISOR,mustChangePassword:false}});
+    render(<App/>);
+    await user.click(await screen.findByRole("button",{name:"Mi contraseña"}));
+    expect(screen.getByText("Supervisor")).toBeInTheDocument(); // la vista sigue montada debajo
+    await user.click(screen.getByRole("button",{name:"Volver"}));
+    expect(screen.queryByLabelText("Contraseña actual")).not.toBeInTheDocument();
+    expect(authAPI.changePassword).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button",{name:"Mi contraseña"}));
+    await user.type(screen.getByLabelText("Contraseña actual"),"vieja-123");
+    await user.type(screen.getByLabelText("Contraseña nueva"),"Nueva-1234");
+    await user.type(screen.getByLabelText("Repetí la contraseña nueva"),"Nueva-1234{Enter}");
+    expect(authAPI.changePassword).toHaveBeenCalledWith("vieja-123","Nueva-1234");
+    expect(await screen.findByRole("status")).toHaveTextContent("Contraseña cambiada");
+    expect(screen.queryByLabelText("Contraseña actual")).not.toBeInTheDocument();
+    expect(authAPI.logout).not.toHaveBeenCalled();
+  });
+
+  it("\"Mi contraseña\" también está para el asesor, sin cortar su jornada", async () => {
+    const user=userEvent.setup();
+    authAPI.login.mockResolvedValue({user:ADVISOR,todaySchedule:{start:"09:00",end:"15:00"}});
+    render(<App/>);
+    await login(user);
+    await user.click(await screen.findByRole("button",{name:"Confirmar y entrar"}));
+    await user.click(await screen.findByRole("button",{name:"Mi contraseña"}));
+    expect(screen.getByText("Tu jornada de hoy",{exact:false})).toBeInTheDocument();
+    await user.click(screen.getByRole("button",{name:"Volver"}));
+    expect(sessionsAPI.end).not.toHaveBeenCalled();
+  });
 });
