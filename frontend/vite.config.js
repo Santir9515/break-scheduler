@@ -2,6 +2,9 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+// Las pruebas corren con la zona horaria de producción (los cálculos de fecha dependen de ella)
+if (process.env.VITEST) process.env.TZ = 'America/Argentina/Buenos_Aires';
+
 export default defineConfig({
   plugins: [
     react(),
@@ -33,4 +36,11 @@ export default defineConfig({
   ],
   server: { port: 5173 },
   build: { chunkSizeWarningLimit: 1200 },
+  // Pruebas (npm test): componentes en un DOM simulado, con la API simulada en cada prueba
+  test: {
+    environment: 'jsdom',
+    setupFiles: ['./src/test/setup.js'],
+    include: ['src/**/*.test.{js,jsx}'],
+    restoreMocks: true,
+  },
 });

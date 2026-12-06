@@ -1,0 +1,107 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, within, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import SupervisorView from "./SupervisorView";
+import { sessionsAPI, usersAPI, schedulesAPI, breaksAPI, plannedAPI, fakeSocket } from "../../api";
+import { advisor, apiSession, weekOf, requiredDay, xlsxFile } from "../../test/helpers";
+import { todayES, WEEK_DAYS } from "../../lib/time";
+
+vi.mock("../../api", () => import("../../test/apiMock"));
+
+const advisors=[advisor(1),advisor(2),advisor(3)];
+const weekly=Object.fromEntries(advisors.map(a=>[a.dni,weekOf("09:00","18:00")]));
+const required=Object.fromEntries(WEEK_DAYS.map(d=>[d,requiredDay(2)]));
+const otherDay=WEEK_DAYS.find(d=>d!==todayES()&&d!=="sábado"&&d!=="domingo");
+
+const renderView = async () => {
+  const onLogout=vi.fn();
+  render(<SupervisorView auth={{user:{name:"Admin Demo"}}} onLogout={onLogout}/>);
+  await screen.findByText("2 activos");
+  return {user:userEvent.setup(),onLogout};
+};
+const tab = name => screen.getByRole("button",{name});
+
+beforeEach(() => {
+  sessionsAPI.list.mockResolvedValue([apiSession(1,{break_start:"13:00:00",break_end:"13:45:00"}),apiSession(2)]);
+  usersAPI.list.mockResolvedValue([{id:"admin",dni:"admin",name:"Admin",role:"supervisor"},...advisors]);
+  schedulesAPI.required.mockResolvedValue(required);
+  schedulesAPI.weeklyAll.mockResolvedValue(weekly);
+  breaksAPI.assign.mockResolvedValue({break_start:"14:00:00",break_end:"14:45:00"});
+  sessionsAPI.end.mockResolvedValue({changed:[{userId:"u2",breakStart:"15:00",breakEnd:"15:45"}]});
+  plannedAPI.list.mockResolvedValue({breaks:[]});
+});
+
+describe("Vista supervisor", () => {
+  it("carga los datos y los muestra en encabezado, pestañas y dashboard", async () => {
+    await renderView();
+    expect(screen.getByText(/Admin Demo/)).toBeInTheDocument();
+    expect(tab("Sesiones (2)")).toBeInTheDocument();
+    expect(tab("Asesores (3)")).toBeInTheDocument(); // el supervisor no cuenta
+    const metrica = label => screen.getAllByText(label)[0].parentElement; // la primera es la tarjeta (la otra, la leyenda)
+    expect(within(metrica("Logueados ahora")).getByText("2")).toBeInTheDocument();
+    expect(screen.getByText(`Curva de cumplimiento — ${todayES()}`)).toBeInTheDocument();
+  });
+
+  it("en otro día muestra la vista planificada con los programados", async () => {
+    const {user}=await renderView();
+    await user.click(screen.getByRole("button",{name:new RegExp(`^${otherDay}`,"i")}));
+    expect(screen.getByText("Vista de planificación")).toBeInTheDocument();
+    expect(within(screen.getByText("Programados").parentElement).getByText("3")).toBeInTheDocument();
+    // 3 programados para 2 requeridos = 150%, pero no se sugiere desconectar: el tope es ceil(2×1.1) = 3
+    expect(within(screen.getByText("Cumplimiento promedio").parentElement).getByText("150%")).toBeInTheDocument();
+    expect(within(screen.getByText("Sobre 110%").parentElement).getByText("0")).toBeInTheDocument();
+    expect(screen.getByText("Sin exceso detectado ✓")).toBeInTheDocument();
+  });
+
+  it("finaliza una sesión: avisa las reasignaciones y deja una alerta", async () => {
+    const {user}=await renderView();
+    await user.click(tab("Sesiones (2)"));
+    await user.click(within(screen.getByText("Asesor 1").closest("tr")).getByRole("button",{name:"Finalizar"}));
+    expect(await screen.findByText("Sesión finalizada. 1 break(s) reasignados.")).toBeInTheDocument();
+    expect(sessionsAPI.end).toHaveBeenCalledWith("s1");
+    await user.click(tab("Alertas"));
+    expect(screen.getByText("🔄 Break reasignado")).toBeInTheDocument();
+    expect(screen.getByText(/Breaks reasignados: Asesor 2 → 15:00/)).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem("bsched_pending_alerts"))).toHaveLength(1);
+  });
+
+  it("reasigna un break desde Sesiones y desde Breaks", async () => {
+    const {user}=await renderView();
+    await user.click(tab("Sesiones (2)"));
+    await user.click(within(screen.getByText("Asesor 2").closest("tr")).getByRole("button",{name:"Reasignar"}));
+    expect(await screen.findByText("Break reasignado: 14:00 — 14:45")).toBeInTheDocument();
+    expect(breaksAPI.assign).toHaveBeenCalledWith("s2");
+    await user.click(tab("Breaks"));
+    const fila=within(screen.getByText("Asesor 1").closest("tr"));
+    expect(fila.getByText("Impacta")).toBeInTheDocument(); // con 2 requeridos, su break deja 1
+    expect(within(screen.getByText("Asesor 2").closest("tr")).getByText("Pendiente")).toBeInTheDocument();
+  });
+
+  it("refresca las sesiones con los eventos del socket", async () => {
+    await renderView();
+    const antes=sessionsAPI.list.mock.calls.length;
+    sessionsAPI.list.mockResolvedValue([apiSession(1)]);
+    fakeSocket.emit("session:ended",{});
+    expect(await screen.findByText("1 activos")).toBeInTheDocument();
+    expect(sessionsAPI.list.mock.calls.length).toBe(antes+1);
+    expect(usersAPI.list).toHaveBeenCalledTimes(1); // el evento solo pide sesiones
+  });
+
+  it("conserva el análisis CMS al cambiar de pestaña", async () => {
+    const {user}=await renderView();
+    await user.click(tab("Análisis CMS"));
+    await user.upload(screen.getByLabelText("📂 Cargar Excel CMS"),xlsxFile({R:[["Agent","Login Time","Logout Time"],["X","09:00","18:00"]]}));
+    expect(await screen.findByText(/1 agentes analizados/)).toBeInTheDocument();
+    await user.click(tab("Dashboard"));
+    await user.click(tab("Análisis CMS"));
+    expect(screen.getByText(/1 agentes analizados/)).toBeInTheDocument();
+  });
+
+  it("refresca todo con ↻ y cierra sesión", async () => {
+    const {user,onLogout}=await renderView();
+    await user.click(screen.getByRole("button",{name:"↻"}));
+    await waitFor(()=>expect(usersAPI.list).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByRole("button",{name:"Cerrar sesión"}));
+    expect(onLogout).toHaveBeenCalled();
+  });
+});

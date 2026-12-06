@@ -1,0 +1,112 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import App from "./App";
+import { authAPI, sessionsAPI, usersAPI, schedulesAPI, connectSocket } from "./api";
+import { apiSession } from "./test/helpers";
+
+vi.mock("./api", () => import("./test/apiMock"));
+
+const ADVISOR = {id:"u1",name:"Dana Fernandez",dni:"30111222",role:"advisor",startTime:"09:00",endTime:"15:00"};
+const SUPERVISOR = {id:"a1",name:"Admin Demo",dni:"admin",role:"supervisor"};
+
+const login = async (user,dni="30111222") => {
+  await user.type(await screen.findByPlaceholderText("Ej: 12345678"),dni);
+  await user.type(screen.getByPlaceholderText("••••••"),"secreta1{Enter}");
+};
+
+beforeEach(() => {
+  sessionsAPI.list.mockResolvedValue([]);
+  usersAPI.list.mockResolvedValue([]);
+  schedulesAPI.required.mockResolvedValue({});
+  schedulesAPI.weeklyAll.mockResolvedValue({});
+  sessionsAPI.me.mockResolvedValue(apiSession(1,{name:ADVISOR.name}));
+  sessionsAPI.create.mockResolvedValue({id:"s1"});
+  sessionsAPI.end.mockResolvedValue({changed:[]});
+});
+
+describe("App", () => {
+  it("sin token muestra el login", async () => {
+    render(<App/>);
+    expect(await screen.findByRole("button",{name:"Ingresar"})).toBeInTheDocument();
+    expect(authAPI.me).not.toHaveBeenCalled();
+  });
+
+  it("con token válido entra directo", async () => {
+    localStorage.setItem("bsched_token","t");
+    authAPI.me.mockResolvedValue(SUPERVISOR);
+    render(<App/>);
+    expect(await screen.findByText("Supervisor")).toBeInTheDocument();
+    expect(connectSocket).toHaveBeenCalled();
+  });
+
+  it("con token vencido lo borra y vuelve al login", async () => {
+    localStorage.setItem("bsched_token","viejo");
+    authAPI.me.mockRejectedValue({error:"Token inválido"});
+    render(<App/>);
+    expect(await screen.findByRole("button",{name:"Ingresar"})).toBeInTheDocument();
+    expect(localStorage.getItem("bsched_token")).toBeNull();
+  });
+
+  it("el supervisor entra sin confirmar jornada y puede cerrar sesión", async () => {
+    const user=userEvent.setup();
+    authAPI.login.mockResolvedValue({user:SUPERVISOR,todaySchedule:null});
+    render(<App/>);
+    await login(user,"admin");
+    expect(await screen.findByText("Supervisor")).toBeInTheDocument();
+    expect(sessionsAPI.create).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button",{name:"Cerrar sesión"}));
+    expect(await screen.findByRole("button",{name:"Ingresar"})).toBeInTheDocument();
+    expect(authAPI.logout).toHaveBeenCalled();
+    expect(sessionsAPI.end).not.toHaveBeenCalled(); // el supervisor no tiene sesión de trabajo
+  });
+
+  it("el asesor confirma (o corrige) su jornada, se crea la sesión y al salir se cierra", async () => {
+    const user=userEvent.setup();
+    authAPI.login.mockResolvedValue({user:ADVISOR,todaySchedule:{start:"09:00",end:"15:00"}});
+    render(<App/>);
+    await login(user);
+    expect(await screen.findByText("Confirmá tu jornada de hoy")).toBeInTheDocument();
+    expect(screen.getByText(/Almuerzo asignado:/)).toHaveTextContent("30 min");
+    const salida=screen.getByDisplayValue("15:00");
+    await user.clear(salida);
+    await user.type(salida,"18:00");
+    expect(screen.getByText(/Diferente a la planificación \(09:00–15:00\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Almuerzo asignado:/)).toHaveTextContent("45 min");
+    await user.click(screen.getByRole("button",{name:"Confirmar y entrar"}));
+    expect(sessionsAPI.create).toHaveBeenCalledWith("09:00","18:00","09:00","15:00");
+    expect(await screen.findByText("Tu jornada de hoy",{exact:false})).toBeInTheDocument();
+    expect(JSON.parse(sessionStorage.getItem("bsched_auth")).sessionId).toBe("s1");
+    await user.click(screen.getByRole("button",{name:"Cerrar sesión"}));
+    await waitFor(()=>expect(sessionsAPI.end).toHaveBeenCalledWith("s1"));
+    expect(await screen.findByRole("button",{name:"Ingresar"})).toBeInTheDocument();
+  });
+
+  it("si no se puede crear la sesión avisa y vuelve a pedir la confirmación con lo ingresado", async () => {
+    const user=userEvent.setup();
+    const alert=vi.spyOn(window,"alert").mockImplementation(()=>{});
+    authAPI.login.mockResolvedValue({user:ADVISOR,todaySchedule:{start:"09:00",end:"15:00"}});
+    sessionsAPI.create.mockRejectedValue({error:"Ya tenés una sesión activa"});
+    render(<App/>);
+    await login(user);
+    await user.click(await screen.findByRole("button",{name:"Confirmar y entrar"}));
+    await waitFor(()=>expect(alert).toHaveBeenCalledWith("Ya tenés una sesión activa"));
+    expect(await screen.findByText("Confirmá tu jornada de hoy")).toBeInTheDocument();
+  });
+
+  it("en su día de franco le avisa; puede volver o entrar igual", async () => {
+    const user=userEvent.setup();
+    authAPI.login.mockResolvedValue({user:ADVISOR,todaySchedule:"OFF"});
+    render(<App/>);
+    await login(user);
+    expect(await screen.findByText("Hoy es tu día de franco")).toBeInTheDocument();
+    await user.click(screen.getByRole("button",{name:"Entendido"}));
+    expect(await screen.findByRole("button",{name:"Ingresar"})).toBeInTheDocument();
+    expect(sessionsAPI.create).not.toHaveBeenCalled();
+
+    await user.clear(screen.getByPlaceholderText("Ej: 12345678"));
+    await login(user);
+    await user.click(await screen.findByRole("button",{name:"Igual estoy trabajando"}));
+    expect(sessionsAPI.create).toHaveBeenCalledWith("09:00","15:00","09:00","15:00"); // con su horario habitual
+  });
+});

@@ -57,7 +57,11 @@ docker compose up -d --build
 
 ## Pruebas
 
-Con la API levantada: `cd backend && BASE=http://localhost:3001 SLUG=<slug> ADMIN_PWD=<clave> npm test`
+- **Backend** (contra una API levantada): `cd backend && BASE=http://localhost:3001 SLUG=<slug> ADMIN_PWD=<clave> npm test`
+- **Frontend** (no necesita backend; la API se simula): `cd frontend && npm install && npm test`
+  - `npm run test:watch` las vuelve a correr al guardar.
+  - Usa Vitest + Testing Library sobre jsdom. Las pruebas están junto al código (`*.test.js[x]`); los datos y la API simulada, en `src/test/`.
+  - Cubren la lógica (horarios, cobertura, importadores de Excel, análisis CMS) y las pantallas: login, confirmación de jornada, vista del asesor y del supervisor (dashboard, sesiones, asesores, breaks, alertas, CMS y carga de archivos).
 (38 verificaciones: autenticación, permisos, carga masiva, planificación, sesiones, asignación idempotente, cierre y reasignación).
 
 ## Cómo cargar datos
