@@ -4,6 +4,7 @@ const { query, withTx } = require('../db');
 const { authenticate, supervisorOnly } = require('../middleware/auth');
 const { handle } = require('../middleware/handle');
 const { MIN_PWD, SHORT_PWD, isShortPwd, hashPwd } = require('../lib/passwords');
+const { forgetUser } = require('../lib/authStatus');
 
 router.use(authenticate, supervisorOnly);
 
@@ -29,7 +30,7 @@ router.post('/', handle(async (req, res) => {
      VALUES ($1,$2,$3,$4,$5,$6,'advisor',$7,true)
      ON CONFLICT (tenant_id, dni) DO UPDATE SET active=true, name=EXCLUDED.name,
        email=EXCLUDED.email, password_hash=EXCLUDED.password_hash, supervisor_name=EXCLUDED.supervisor_name,
-       must_change_password=true
+       must_change_password=true, password_changed_at=NOW()
        WHERE users.active = false AND users.role='advisor'
      RETURNING id, dni, name, email, role, supervisor_name, campaign_id`,
     [req.user.tenantId, campaignId || req.user.campaignId, String(dni).trim(), String(name).trim(),
@@ -50,6 +51,7 @@ router.put('/:id', handle(async (req, res) => {
     if (isShortPwd(password)) return res.status(400).json({ error: SHORT_PWD });
     add('password_hash', await hashPwd(password));
     if (req.params.id !== req.user.id) add('must_change_password', true); // contraseña blanqueada por el supervisor
+    sets.push('password_changed_at = NOW()'); // corta las sesiones abiertas con la contraseña anterior
   }
   if (!sets.length) return res.status(400).json({ error: 'Nada que actualizar' });
   vals.push(req.params.id, req.user.tenantId);
@@ -57,6 +59,7 @@ router.put('/:id', handle(async (req, res) => {
     `UPDATE users SET ${sets.join(', ')} WHERE id=$${vals.length - 1} AND tenant_id=$${vals.length}
      RETURNING id, dni, name, email, role, supervisor_name, active`, vals);
   if (!u) return res.status(404).json({ error: 'Usuario no encontrado' });
+  forgetUser(u.id);
   res.json(toApi(u));
 }, 'Error al actualizar usuario'));
 
@@ -69,6 +72,7 @@ router.delete('/:id', handle(async (req, res) => {
     if (rowCount) await c.query(
       'UPDATE sessions SET active=false, logout_time=NOW() WHERE user_id=$1 AND active=true', [req.params.id]);
   });
+  forgetUser(req.params.id); // sus tokens abiertos dejan de servir
   res.json({ ok: true });
 }, 'Error al eliminar usuario'));
 

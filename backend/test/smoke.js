@@ -144,11 +144,17 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
   r = await call('POST', '/api/users', sup, { dni: 'T900', name: 'Nuevo', password: 'secreta1' }); ok(r.status === 409, 'legajo repetido → 409');
   r = await call('POST', '/api/auth/login', null, { dni: 'T900', password: 'secreta1', tenantSlug: SLUG });
   ok(r.data.user?.mustChangePassword === true, 'el alta manual también obliga a cambiar la contraseña');
-  const t900tok = (await call('POST', '/api/auth/change-password', r.data.token, { currentPassword: 'secreta1', newPassword: 'Propia-900' })).data.token;
+  const t900inicial = r.data.token;
+  const t900tok = (await call('POST', '/api/auth/change-password', t900inicial, { currentPassword: 'secreta1', newPassword: 'Propia-900' })).data.token;
   r = await call('GET', '/api/sessions/me', t900tok); ok(r.status === 200, 'después del cambio opera normalmente');
+  r = await call('GET', '/api/auth/me', t900inicial); ok(r.status === 401, 'el token anterior al cambio de contraseña deja de servir');
   r = await call('PUT', `/api/users/${t900}`, sup, { password: 'blanqueo1' }); ok(r.status === 200, 'el supervisor blanquea la contraseña');
+  r = await call('GET', '/api/sessions/me', t900tok); ok(r.status === 401, 'el blanqueo corta la sesión abierta');
   r = await call('POST', '/api/auth/login', null, { dni: 'T900', password: 'blanqueo1', tenantSlug: SLUG });
   ok(r.data.user?.mustChangePassword === true, 'el blanqueo vuelve a obligar el cambio');
+  const t900b = r.data.token;
+  r = await call('DELETE', `/api/users/${t900}`, sup); ok(r.status === 200, 'baja del asesor');
+  r = await call('GET', '/api/auth/me', t900b); ok(r.status === 401, 'la baja corta la sesión abierta');
   await call('POST', '/api/users', sup, { dni: '30999888', name: 'Con DNI', password: 'inicial1' });
   r = await call('POST', '/api/auth/login', null, { dni: '30999888', password: 'inicial1', tenantSlug: SLUG });
   r = await call('POST', '/api/auth/change-password', r.data.token, { currentPassword: 'inicial1', newPassword: '30999888' });

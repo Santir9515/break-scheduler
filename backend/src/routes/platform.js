@@ -7,7 +7,7 @@ const { signToken, authenticatePlatform } = require('../middleware/auth');
 const { handle } = require('../middleware/handle');
 const { hashPwd, isShortPwd, SHORT_PWD, PLATFORM_MIN_PWD, shortMsg, newPasswordProblem } = require('../lib/passwords');
 const { slugProblem, PLATFORM_LABEL } = require('../lib/tenantHost');
-const { forgetTenant } = require('../lib/tenantStatus');
+const { forgetAll } = require('../lib/authStatus');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -182,7 +182,7 @@ router.patch('/tenants/:id', handle(async (req, res) => {
      WHERE id=$1 RETURNING id, name, slug, active, created_at`,
     [req.params.id, active ?? null, name === undefined ? null : String(name).trim()]);
   if (!t) return res.status(404).json({ error: 'Cliente no encontrado' });
-  forgetTenant(t.id);
+  forgetAll(); // los usuarios de ese cliente se vuelven a verificar contra la base
   if (active === false) {
     // Cierra las sesiones de trabajo abiertas: sin cliente activo no tiene sentido seguir asignando breaks
     await query('UPDATE sessions SET active=false, logout_time=NOW() WHERE tenant_id=$1 AND active', [t.id]);

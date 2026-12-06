@@ -4,9 +4,10 @@ const config = require('../config');
 // Con la contraseña inicial pendiente de cambio, el token solo sirve para esto
 const ALLOWED_BEFORE_CHANGE = ['/api/auth/me', '/api/auth/change-password'];
 
-// Verificación de que el cliente sigue activo; index.js la conecta con la base (en pruebas, siempre activo)
-let tenantIsActive = async () => true;
-const setTenantCheck = fn => { tenantIsActive = fn; };
+// Verificación contra la base de que el token sigue vigente (usuario y cliente activos, contraseña sin
+// cambios): devuelve el motivo del rechazo o null. index.js la conecta; en pruebas, siempre vigente.
+let tokenProblem = async () => null;
+const setTokenCheck = fn => { tokenProblem = fn; };
 
 const verify = header => {
   if (!header || !header.startsWith('Bearer ')) return null;
@@ -22,9 +23,9 @@ const authenticate = (req, res, next) => {
   if (user.mustChangePassword && !ALLOWED_BEFORE_CHANGE.includes(req.originalUrl.split('?')[0])) {
     return res.status(403).json({ error: 'Tenés que cambiar tu contraseña antes de continuar', code: 'PASSWORD_CHANGE_REQUIRED' });
   }
-  // 401 hace que el frontend cierre la sesión: un cliente desactivado queda afuera enseguida
-  Promise.resolve(tenantIsActive(user.tenantId))
-    .then(ok => ok ? next() : res.status(401).json({ error: 'La organización está inactiva' }))
+  // 401 hace que el frontend cierre la sesión: una baja, un blanqueo o un cliente desactivado cortan enseguida
+  Promise.resolve(tokenProblem(user))
+    .then(problem => problem ? res.status(401).json({ error: problem }) : next())
     .catch(next);
 };
 
@@ -45,4 +46,4 @@ const supervisorOnly = (req, res, next) => {
 
 const signToken = payload => jwt.sign(payload, config.jwtSecret, { expiresIn: '12h' });
 
-module.exports = { authenticate, authenticatePlatform, supervisorOnly, signToken, setTenantCheck, verify };
+module.exports = { authenticate, authenticatePlatform, supervisorOnly, signToken, setTokenCheck, verify };

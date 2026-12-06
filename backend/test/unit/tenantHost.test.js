@@ -55,11 +55,12 @@ test('los tokens de plataforma y de cliente no se mezclan', async () => {
   assert.equal(await run(authenticate, sup), 200);
 });
 
-test('authenticate: cliente desactivado → 401 (el frontend cierra la sesión)', async () => {
-  const { setTenantCheck } = require('../../src/middleware/auth');
-  setTenantCheck(async id => id !== 'inactivo');
+test('authenticate: token que ya no está vigente (baja, cliente inactivo, contraseña cambiada) → 401', async () => {
+  const { setTokenCheck } = require('../../src/middleware/auth');
+  setTokenCheck(async u => u.tenantId === 'inactivo' ? 'La organización está inactiva' : u.pv !== 5 ? 'Tu contraseña cambió' : null);
   try {
-    assert.equal(await run(authenticate, { id: 'u1', tenantId: 'inactivo', role: 'advisor' }), 401);
-    assert.equal(await run(authenticate, { id: 'u1', tenantId: 't1', role: 'advisor' }), 200);
-  } finally { setTenantCheck(async () => true); }
+    assert.equal(await run(authenticate, { id: 'u1', tenantId: 'inactivo', role: 'advisor', pv: 5 }), 401);
+    assert.equal(await run(authenticate, { id: 'u1', tenantId: 't1', role: 'advisor', pv: 4 }), 401);
+    assert.equal(await run(authenticate, { id: 'u1', tenantId: 't1', role: 'advisor', pv: 5 }), 200);
+  } finally { setTokenCheck(async () => null); }
 });

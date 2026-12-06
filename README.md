@@ -79,7 +79,7 @@ docker compose up -d --build
 - Sin credenciales por defecto: el primer supervisor se crea desde `BOOTSTRAP_*` en `.env`.
 - Cambio de contraseña obligatorio cuando la puso otra persona (carga masiva, alta manual o blanqueo de un supervisor). Hasta cambiarla, el servidor solo acepta el cambio (403 `PASSWORD_CHANGE_REQUIRED` en el resto). La nueva: mínimo 6 caracteres, distinta de la actual y del legajo.
 - JWT de 12 h, Socket.io autenticado, CORS restringido al dominio, rate limiting en login, `helmet`.
-- Todas las consultas filtran por organización (`tenant_id`). Cada cliente entra por su subdominio (`<slug>.dominio`), que decide el servidor; el panel de la plataforma (`admin.dominio`) usa otro tipo de token, que no sirve dentro de un cliente. Un cliente desactivado queda afuera aunque tenga sesiones abiertas.
+- Todas las consultas filtran por organización (`tenant_id`). Cada cliente entra por su subdominio (`<slug>.dominio`), que decide el servidor; el panel de la plataforma (`admin.dominio`) usa otro tipo de token, que no sirve dentro de un cliente. Un cliente desactivado queda afuera aunque tenga sesiones abiertas, igual que un usuario dado de baja o cuya contraseña cambió o fue blanqueada.
 - Certificados de subdominios bajo demanda, solo para clientes activos (Caddy consulta a la API antes de pedirlos).
 - `.env` nunca se sube al repositorio.
 

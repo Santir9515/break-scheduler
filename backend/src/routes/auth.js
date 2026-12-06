@@ -6,6 +6,7 @@ const { handle } = require('../middleware/handle');
 const { dayNameToday } = require('../lib/time');
 const { hashPwd, newPasswordProblem } = require('../lib/passwords');
 const { tenantSlugFor } = require('./tenant');
+const { passwordVersion, forgetUser } = require('../lib/authStatus');
 
 // Hash dummy para igualar tiempos cuando el usuario no existe
 const DUMMY = bcrypt.hashSync('dummy-password', 10);
@@ -19,8 +20,9 @@ const publicUser = (u, tenant) => ({
 });
 
 // El token lleva la marca de cambio pendiente: mientras esté, el servidor solo acepta el cambio de contraseña
+// pv: marca del último cambio de contraseña; si cambia (cambio propio o blanqueo), el token deja de servir
 const tokenFor = (u, tenantId) => signToken({
-  id: u.id, tenantId, campaignId: u.campaign_id, role: u.role, dni: u.dni, name: u.name,
+  id: u.id, tenantId, campaignId: u.campaign_id, role: u.role, dni: u.dni, name: u.name, pv: passwordVersion(u),
   ...(u.must_change_password ? { mustChangePassword: true } : {}),
 });
 
@@ -83,9 +85,11 @@ router.post('/change-password', authenticate, handle(async (req, res) => {
   const problem = newPasswordProblem(newPassword, { dni: u.dni, current: currentPassword });
   if (problem) return res.status(400).json({ error: problem });
 
-  await query('UPDATE users SET password_hash=$1, must_change_password=false WHERE id=$2',
-    [await hashPwd(newPassword), u.id]);
-  u.must_change_password = false;
+  const { rows: [{ password_changed_at }] } = await query(
+    `UPDATE users SET password_hash=$1, must_change_password=false, password_changed_at=NOW()
+     WHERE id=$2 RETURNING password_changed_at`, [await hashPwd(newPassword), u.id]);
+  forgetUser(u.id); // los tokens anteriores (otras pestañas o dispositivos) dejan de servir
+  Object.assign(u, { must_change_password: false, password_changed_at });
   res.json({ token: tokenFor(u, u.tenant_id), user: publicUser(u, { id: u.tenant_id, name: u.tenant_name }) });
 }, 'Error al cambiar la contraseña'));
 

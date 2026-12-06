@@ -9,10 +9,10 @@ const config = require('./config');
 const { pool } = require('./db');
 const { supervisorsRoom } = require('./lib/breakService');
 const { isOwnOrigin } = require('./lib/tenantHost');
-const { isTenantActive } = require('./lib/tenantStatus');
-const { setTenantCheck } = require('./middleware/auth');
+const { tokenProblem } = require('./lib/authStatus');
+const { setTokenCheck } = require('./middleware/auth');
 
-setTenantCheck(isTenantActive);
+setTokenCheck(tokenProblem);
 
 const app = express();
 app.set('trust proxy', 1); // detrás de Caddy
@@ -31,7 +31,7 @@ io.use(async (socket, next) => {
     const u = jwt.verify(socket.handshake.auth?.token || '', config.jwtSecret);
     if (u.mustChangePassword) throw new Error('cambio de contraseña pendiente');
     if (!u.tenantId || u.role === 'platform') throw new Error('token sin organización');
-    if (!(await isTenantActive(u.tenantId))) throw new Error('organización inactiva');
+    if (await tokenProblem(u)) throw new Error('token vencido');
     socket.data.tenantId = u.tenantId;
     socket.data.role = u.role;
     next();
