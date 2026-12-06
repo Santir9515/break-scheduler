@@ -186,6 +186,27 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
     const c2 = r.data.id;
     r = await call('POST', '/api/platform/tenants', pt, nuevo); ok(r.status === 409, 'identificador repetido → 409');
 
+    // Logo del cliente (PNG mínimo válido de 1×1)
+    const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
+    r = await call('GET', '/api/tenant', null, null, `cliente2.${D}`); ok(r.data.logoUrl === null, 'cliente sin logo: logoUrl null');
+    r = await call('PUT', `/api/platform/tenants/${c2}/logo`, pt, { dataUrl: `data:image/svg+xml;base64,${Buffer.from('<svg/>').toString('base64')}` });
+    ok(r.status === 400, 'logo SVG rechazado');
+    r = await call('PUT', `/api/platform/tenants/${c2}/logo`, sup, { dataUrl: `data:image/png;base64,${PNG}` });
+    ok(r.status === 401, 'un supervisor no cambia logos');
+    r = await call('PUT', `/api/platform/tenants/${c2}/logo`, pt, { dataUrl: `data:image/png;base64,${PNG}` });
+    ok(r.status === 200 && /^\/api\/logos\//.test(r.data.logoUrl), 'subir logo');
+    r = await call('GET', '/api/tenant', null, null, `cliente2.${D}`);
+    const logoUrl = r.data.logoUrl;
+    ok(!!logoUrl, 'el cliente informa su logo');
+    const img = await fetch(BASE + logoUrl);
+    const bytes = Buffer.from(await img.arrayBuffer());
+    ok(img.status === 200 && img.headers.get('content-type') === 'image/png' && bytes.equals(Buffer.from(PNG, 'base64')), 'el logo se sirve tal cual, con su tipo');
+    ok(/immutable/.test(img.headers.get('cache-control')), 'logo con caché larga (URL versionada)');
+    r = await call('GET', '/api/platform/tenants', pt); ok(r.data.find(t => t.id === c2)?.logoUrl === logoUrl, 'el panel ve el logo');
+    r = await call('DELETE', `/api/platform/tenants/${c2}/logo`, pt); ok(r.status === 200 && r.data.logoUrl === null, 'quitar logo');
+    ok((await fetch(BASE + logoUrl)).status === 404, 'sin logo: 404');
+    ok((await fetch(BASE + '/api/logos/no-es-uuid')).status === 404, 'id inválido: 404');
+
     const tls = async d => (await call('GET', `/api/tls-check?domain=${d}`)).status;
     ok(await tls(`cliente2.${D}`) === 200 && await tls(`admin.${D}`) === 200 && await tls(D) === 200, 'certificado: cliente, panel y base aprobados');
     ok(await tls(`noexiste.${D}`) === 404 && await tls('otro.com') === 404 && await tls('') === 404, 'certificado: dominios ajenos rechazados');

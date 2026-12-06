@@ -112,21 +112,69 @@ function NewTenantForm({onCreated,showToast}) {
   );
 }
 
-function TenantsTable({tenants,onToggle}) {
+const LOGO_TYPES = ["image/png","image/jpeg","image/webp"];
+const MAX_LOGO_BYTES = 500*1024; // mismo tope que el servidor
+
+const readAsDataUrl = file => new Promise((resolve,reject)=>{
+  const r=new FileReader();
+  r.onload=()=>resolve(r.result);
+  r.onerror=()=>reject(r.error);
+  r.readAsDataURL(file);
+});
+
+// Logo de un cliente: miniatura, subir (o reemplazar) y quitar
+function LogoCell({tenant,onChanged,showToast}) {
+  const [busy,setBusy]=useState(false);
+  const upload=async e=>{
+    const file=e.target.files?.[0];
+    e.target.value=""; // permite volver a elegir el mismo archivo
+    if (!file) return;
+    if (!LOGO_TYPES.includes(file.type)) { showToast("El logo tiene que ser PNG, JPEG o WebP","error"); return; }
+    if (file.size>MAX_LOGO_BYTES) { showToast("El logo no puede pesar más de 500 KB","error"); return; }
+    setBusy(true);
+    try {
+      await platformAPI.setLogo(tenant.id,await readAsDataUrl(file));
+      showToast(`Logo de "${tenant.name}" actualizado`);
+      onChanged();
+    } catch(err) { showToast(err?.error||"No se pudo subir el logo","error"); }
+    finally { setBusy(false); }
+  };
+  const remove=async ()=>{
+    if (!window.confirm(`¿Quitar el logo de "${tenant.name}"? Se va a mostrar su nombre en su lugar.`)) return;
+    try { await platformAPI.removeLogo(tenant.id); showToast(`Logo de "${tenant.name}" quitado`); onChanged(); }
+    catch(err) { showToast(err?.error||"No se pudo quitar el logo","error"); }
+  };
+  const id=`logo-${tenant.id}`;
+  return (
+    <div className="flex items-center gap-2">
+      {tenant.logoUrl
+        ?<img src={tenant.logoUrl} alt={`Logo de ${tenant.name}`} className="h-8 max-w-24 object-contain border border-line rounded bg-white p-0.5"/>
+        :<span className="text-[11px] text-faint">Sin logo</span>}
+      <label htmlFor={id} className={`${btn("","sm")} ${busy?"opacity-70 pointer-events-none":""}`}>
+        {busy?"Subiendo...":tenant.logoUrl?"Cambiar":"Subir logo"}
+      </label>
+      <input id={id} type="file" accept={LOGO_TYPES.join(",")} onChange={upload} className="hidden" aria-label={`Logo de ${tenant.name}`}/>
+      {tenant.logoUrl&&<button onClick={remove} className="text-[11px] text-muted cursor-pointer bg-transparent underline">Quitar</button>}
+    </div>
+  );
+}
+
+function TenantsTable({tenants,onToggle,onChanged,showToast}) {
   return (
     <div className={`${cardBox} overflow-x-auto`}>
       <table className="w-full border-collapse">
         <thead><tr>
-          {["Cliente","Dirección","Supervisores","Asesores","Sesiones activas","Estado",""].map(h=><th key={h} className={tH}>{h}</th>)}
+          {["Cliente","Logo","Dirección","Supervisores","Asesores","Sesiones activas","Estado",""].map(h=><th key={h} className={tH}>{h}</th>)}
         </tr></thead>
         <tbody>
-          {tenants.length===0&&<tr><td colSpan={7} className={tdEmpty}>Todavía no hay clientes</td></tr>}
+          {tenants.length===0&&<tr><td colSpan={8} className={tdEmpty}>Todavía no hay clientes</td></tr>}
           {tenants.map(t=>(
             <tr key={t.id}>
               <td className={tD}>
                 <div className="font-medium">{t.name}</div>
                 <div className="text-[11px] text-faint">{t.slug}{t.isDefault?" · original (dominio base)":""}</div>
               </td>
+              <td className={tD}><LogoCell tenant={t} onChanged={onChanged} showToast={showToast}/></td>
               <td className={tD}><a href={t.url} target="_blank" rel="noreferrer" className="text-action">{t.url.replace(/^https:\/\//,"")}</a></td>
               <td className={tD}>{t.supervisors}</td>
               <td className={tD}>{t.advisors}</td>
@@ -296,7 +344,7 @@ export default function PlatformApp() {
         {view==="clientes"&&<>
           <NewTenantForm onCreated={load} showToast={showToast}/>
           <div className="text-[15px] font-semibold text-ink mb-3">Clientes ({tenants.length})</div>
-          <TenantsTable tenants={tenants} onToggle={toggle}/>
+          <TenantsTable tenants={tenants} onToggle={toggle} onChanged={load} showToast={showToast}/>
         </>}
         {view==="admins"&&<AdminsSection showToast={showToast}/>}
       </div>

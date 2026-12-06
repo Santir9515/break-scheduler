@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { authAPI } from "../api";
 import { cardBox, btn, inp } from "../theme";
-import { CLARO_LOGO, VN_LOGO } from "../components/Brand";
+import { useTenant, TenantMark } from "../tenant";
 
 const MIN_PWD = 6; // misma regla que el servidor (el panel de plataforma pide 10)
 const label = "block text-[12px] text-muted mb-1.25 font-medium";
@@ -22,6 +22,7 @@ export const passwordError = ({current,next,repeat,dni,min=MIN_PWD,idLabel="tu l
 export default function ChangePasswordPage({user,onChanged,onLogout,changePassword=authAPI.changePassword,
   min=MIN_PWD,idLabel="tu legajo / DNI",idText="legajo / DNI",cancelLabel="Salir",
   title="Elegí tu contraseña",intro="Antes de seguir, cambiá la contraseña inicial por una propia."}) {
+  const tenant=useTenant();
   const [current,setCurrent]=useState("");
   const [next,setNext]=useState("");
   const [repeat,setRepeat]=useState("");
@@ -53,11 +54,7 @@ export default function ChangePasswordPage({user,onChanged,onLogout,changePasswo
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-8 bg-page">
       <div className="w-full max-w-100">
-        <div className="flex items-center justify-center gap-4 mb-8">
-          <img src={CLARO_LOGO} alt="Claro" className="h-11 rounded-md"/>
-          <div className="w-px h-9 bg-line"/>
-          <img src={VN_LOGO} alt="VN Global" className="h-9"/>
-        </div>
+        {tenant&&<div className="flex items-center justify-center mb-8"><TenantMark/></div>}
         <div className={`${cardBox} p-8`}>
           <div className="text-center mb-6">
             <div className="text-[20px] font-semibold text-ink mb-1">{title}</div>

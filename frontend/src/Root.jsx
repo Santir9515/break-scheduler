@@ -3,6 +3,7 @@ import { tenantAPI } from "./api";
 import App from "./App";
 import PlatformApp from "./views/platform/PlatformApp";
 import { cardBox } from "./theme";
+import { TenantProvider } from "./tenant";
 
 // Según el dominio: panel de la plataforma (admin.<dominio>), la app del cliente o "organización no encontrada".
 // Sin conexión se sigue a la app igual (el login mostrará el error de red).
@@ -28,5 +29,5 @@ export default function Root() {
       </div>
     </div>
   );
-  return <App tenant={state.tenant}/>;
+  return <TenantProvider value={state.tenant}><App/></TenantProvider>;
 }

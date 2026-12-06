@@ -8,6 +8,7 @@ const { handle } = require('../middleware/handle');
 const { hashPwd, isShortPwd, SHORT_PWD, PLATFORM_MIN_PWD, shortMsg, newPasswordProblem } = require('../lib/passwords');
 const { slugProblem, PLATFORM_LABEL } = require('../lib/tenantHost');
 const { forgetAll } = require('../lib/authStatus');
+const { parseLogo, logoUrlOf } = require('../lib/images');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -130,13 +131,15 @@ router.patch('/admins/:id', handle(async (req, res) => {
 
 router.get('/tenants', handle(async (req, res) => {
   const { rows } = await query(
-    `SELECT t.id, t.name, t.slug, t.active, t.created_at,
+    `SELECT t.id, t.name, t.slug, t.active, t.created_at, t.logo_updated_at,
        COUNT(u.id) FILTER (WHERE u.role='advisor' AND u.active) ::int AS advisors,
        COUNT(u.id) FILTER (WHERE u.role='supervisor' AND u.active) ::int AS supervisors,
        (SELECT COUNT(*) FROM sessions s WHERE s.tenant_id=t.id AND s.active) ::int AS active_sessions
      FROM tenants t LEFT JOIN users u ON u.tenant_id = t.id
      GROUP BY t.id ORDER BY t.created_at`);
-  res.json(rows.map(t => ({ ...t, url: urlOf(t.slug), isDefault: t.slug === config.defaultTenantSlug })));
+  res.json(rows.map(({ logo_updated_at, ...t }) => ({
+    ...t, url: urlOf(t.slug), isDefault: t.slug === config.defaultTenantSlug, logoUrl: logoUrlOf({ ...t, logo_updated_at }),
+  })));
 }, 'Error al listar clientes'));
 
 // Alta: cliente + campaña "General" + su primer supervisor (que cambia la contraseña al entrar)
@@ -190,5 +193,27 @@ router.patch('/tenants/:id', handle(async (req, res) => {
   console.log(`[plataforma] ${req.user.username} ${active === false ? 'desactivó' : 'actualizó'} el cliente "${t.slug}"`);
   res.json({ ...t, url: urlOf(t.slug) });
 }, 'Error al actualizar el cliente'));
+
+// Logo del cliente: { dataUrl } con una imagen PNG, JPEG o WebP de hasta 500 KB
+router.put('/tenants/:id/logo', handle(async (req, res) => {
+  if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: 'Cliente no encontrado' });
+  const logo = parseLogo(req.body?.dataUrl);
+  if (logo.error) return res.status(400).json({ error: logo.error });
+  const { rows: [t] } = await query(
+    `UPDATE tenants SET logo=$2, logo_type=$3, logo_updated_at=NOW() WHERE id=$1
+     RETURNING id, slug, logo_updated_at`, [req.params.id, logo.buf, logo.type]);
+  if (!t) return res.status(404).json({ error: 'Cliente no encontrado' });
+  console.log(`[plataforma] ${req.user.username} cambió el logo de "${t.slug}"`);
+  res.json({ logoUrl: logoUrlOf(t) });
+}, 'Error al guardar el logo'));
+
+router.delete('/tenants/:id/logo', handle(async (req, res) => {
+  if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: 'Cliente no encontrado' });
+  const { rows: [t] } = await query(
+    'UPDATE tenants SET logo=NULL, logo_type=NULL, logo_updated_at=NULL WHERE id=$1 RETURNING slug', [req.params.id]);
+  if (!t) return res.status(404).json({ error: 'Cliente no encontrado' });
+  console.log(`[plataforma] ${req.user.username} quitó el logo de "${t.slug}"`);
+  res.json({ logoUrl: null });
+}, 'Error al quitar el logo'));
 
 module.exports = { router, PLATFORM_LABEL };

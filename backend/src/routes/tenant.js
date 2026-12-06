@@ -4,6 +4,9 @@ const { query } = require('../db');
 const config = require('../config');
 const { handle } = require('../middleware/handle');
 const { classifyHost } = require('../lib/tenantHost');
+const { logoUrlOf } = require('../lib/images');
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Slug del cliente para un pedido: el subdominio manda; en el dominio base (o entrando por IP / en desarrollo)
 // vale el que mande el cliente o el original. En admin.<dominio> no hay cliente (null).
@@ -15,16 +18,27 @@ const tenantSlugFor = (req, bodySlug) => {
 };
 
 const activeTenant = async slug => slug
-  ? (await query('SELECT id, name, slug FROM tenants WHERE slug=$1 AND active=true', [slug])).rows[0]
+  ? (await query('SELECT id, name, slug, logo_updated_at FROM tenants WHERE slug=$1 AND active=true', [slug])).rows[0]
   : null;
 
-// GET /api/tenant → { kind: 'platform' } | { kind: 'tenant', slug, name }
+// GET /api/tenant → { kind: 'platform' } | { kind: 'tenant', slug, name, logoUrl (null si no tiene) }
 router.get('/tenant', handle(async (req, res) => {
   if (classifyHost(req.hostname, config.baseDomain).kind === 'platform') return res.json({ kind: 'platform' });
   const t = await activeTenant(tenantSlugFor(req));
   if (!t) return res.status(404).json({ error: 'Organización no encontrada o inactiva' });
-  res.json({ kind: 'tenant', slug: t.slug, name: t.name });
+  res.json({ kind: 'tenant', slug: t.slug, name: t.name, logoUrl: logoUrlOf(t) });
 }, 'Error al identificar la organización'));
+
+// GET /api/logos/:tenantId?v=... — público (se ve en el login). La URL cambia con cada logo nuevo,
+// así que se puede guardar en caché sin vencimiento.
+router.get('/logos/:id', handle(async (req, res) => {
+  if (!UUID_RE.test(req.params.id)) return res.status(404).end();
+  const { rows: [t] } = await query('SELECT logo, logo_type FROM tenants WHERE id=$1 AND logo IS NOT NULL', [req.params.id]);
+  if (!t) return res.status(404).end();
+  res.set('Cache-Control', 'public, max-age=31536000, immutable');
+  res.set('Content-Security-Policy', "default-src 'none'");
+  res.type(t.logo_type).send(t.logo);
+}, 'Error al obtener el logo'));
 
 // GET /api/tls-check?domain=x — Caddy pregunta antes de pedir un certificado bajo demanda.
 // Solo se aprueban el dominio base, el panel y los subdominios de clientes activos.

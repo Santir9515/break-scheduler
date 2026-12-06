@@ -178,4 +178,29 @@ describe("PlatformApp", () => {
     expect(platformAPI.updateAdmin).toHaveBeenLastCalledWith("p2",{active:false});
     expect(await screen.findByText('"ana.ops" desactivado')).toBeInTheDocument();
   });
+
+  it("sube, valida y quita el logo de un cliente", async () => {
+    const user=userEvent.setup({applyAccept:false});
+    platformAPI.tenants.mockResolvedValue([{...T1,logoUrl:"/api/logos/t1?v=1"},{...T2,logoUrl:null}]);
+    await loggedIn();
+    expect(screen.getByRole("img",{name:"Logo de Claro Argentina"})).toHaveAttribute("src","/api/logos/t1?v=1");
+    const fila2=within(screen.getByText("Cliente Dos").closest("tr"));
+    expect(fila2.getByText("Sin logo")).toBeInTheDocument();
+
+    await user.upload(screen.getByLabelText("Logo de Cliente Dos"),new File(["<svg/>"],"logo.svg",{type:"image/svg+xml"}));
+    expect(await screen.findByText("El logo tiene que ser PNG, JPEG o WebP")).toBeInTheDocument();
+    await user.upload(screen.getByLabelText("Logo de Cliente Dos"),new File([new Uint8Array(500*1024+1)],"grande.png",{type:"image/png"}));
+    expect(await screen.findByText("El logo no puede pesar más de 500 KB")).toBeInTheDocument();
+    expect(platformAPI.setLogo).not.toHaveBeenCalled();
+
+    platformAPI.setLogo.mockResolvedValue({logoUrl:"/api/logos/t2?v=2"});
+    await user.upload(screen.getByLabelText("Logo de Cliente Dos"),new File([new Uint8Array([137,80,78,71])],"logo.png",{type:"image/png"}));
+    await vi.waitFor(()=>expect(platformAPI.setLogo).toHaveBeenCalledWith("t2",expect.stringMatching(/^data:image\/png;base64,/)));
+    expect(await screen.findByText('Logo de "Cliente Dos" actualizado')).toBeInTheDocument();
+
+    vi.spyOn(window,"confirm").mockReturnValue(true);
+    platformAPI.removeLogo.mockResolvedValue({logoUrl:null});
+    await user.click(within(screen.getByText("Claro Argentina").closest("tr")).getByRole("button",{name:"Quitar"}));
+    expect(platformAPI.removeLogo).toHaveBeenCalledWith("t1");
+  });
 });

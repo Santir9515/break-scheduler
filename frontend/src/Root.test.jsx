@@ -13,6 +13,12 @@ describe("Root (según el dominio)", () => {
     expect(screen.getByRole("button",{name:"Ingresar"})).toBeInTheDocument();
   });
 
+  it("muestra el logo del cliente en el login", async () => {
+    tenantAPI.current.mockResolvedValue({kind:"tenant",slug:"claro",name:"Claro Córdoba",logoUrl:"/api/logos/t1?v=5"});
+    render(<Root/>);
+    expect(await screen.findByRole("img",{name:"Claro Córdoba"})).toHaveAttribute("src","/api/logos/t1?v=5");
+  });
+
   it("en admin.<dominio> muestra el panel de la plataforma", async () => {
     tenantAPI.current.mockResolvedValue({kind:"platform"});
     platformAPI.hasToken.mockReturnValue(false);

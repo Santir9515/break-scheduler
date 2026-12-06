@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { authAPI } from "../api";
 import { cardBox, btn, inp } from "../theme";
-import { CLARO_LOGO, VN_LOGO } from "../components/Brand";
+import { useTenant, TenantMark } from "../tenant";
 
 const label = "block text-[12px] text-muted mb-1.25 font-medium";
 
-export default function LoginPage({onLogin,tenantName}) {
+export default function LoginPage({onLogin}) {
+  const tenant=useTenant();
   const [dni,setDni]=useState("");
   const [pwd,setPwd]=useState("");
   const [err,setErr]=useState("");
@@ -28,15 +29,10 @@ export default function LoginPage({onLogin,tenantName}) {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-8 bg-page">
       <div className="w-full max-w-100">
-        <div className="flex items-center justify-center gap-4 mb-8">
-          <img src={CLARO_LOGO} alt="Claro" className="h-11 rounded-md"/>
-          <div className="w-px h-9 bg-line"/>
-          <img src={VN_LOGO} alt="VN Global" className="h-9"/>
-        </div>
+        {tenant&&<div className="flex items-center justify-center mb-8"><TenantMark/></div>}
         <div className={`${cardBox} p-8`}>
           <div className="text-center mb-6">
             <div className="text-[20px] font-semibold text-ink mb-1">Break Scheduler</div>
-            {tenantName&&<div className="text-[13px] font-medium text-ink mb-1">{tenantName}</div>}
             <div className="text-[13px] text-muted">Ingresá con tu legajo y contraseña</div>
           </div>
           <div className="mb-3.5">

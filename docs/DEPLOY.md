@@ -78,6 +78,8 @@ Cada cliente tiene su subdominio y sus propios usuarios, jornadas y breaks; una 
 
 **Alta de un cliente:** entrar al panel con `PLATFORM_ADMIN_USER` / `PLATFORM_ADMIN_PASSWORD`, completar nombre, identificador (será el subdominio), legajo y contraseña inicial del supervisor. El supervisor entra por su subdominio y en el primer ingreso elige su propia contraseña; después carga asesores y requerido como siempre.
 
+**Logo de cada cliente:** en la tabla de clientes del panel, **Subir logo** (PNG, JPEG o WebP, hasta 500 KB; un logo horizontal de unos 300 × 100 px se ve bien). Se muestra en el login, el cambio de contraseña y el encabezado de ese cliente. Sin logo se muestra su nombre. Se guarda en la base, así que viaja con los backups. Los logos que usaba la versión anterior (Claro y VN Global) están en `docs/logos/` para subir el que corresponda.
+
 **Certificados:** Caddy saca el de cada subdominio la primera vez que alguien entra (tarda unos segundos), y solo si la API confirma que es un cliente activo o el panel. No hace falta tocar el DNS por cada cliente: alcanza con el comodín.
 
 **Desactivar un cliente:** desde el panel. Sus usuarios quedan afuera enseguida (aunque tuvieran la sesión abierta), se cierran sus sesiones de trabajo y su subdominio deja de obtener certificados nuevos. Los datos se conservan y se puede volver a activar.
