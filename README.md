@@ -1,5 +1,7 @@
 # Break Scheduler
 
+[![CI](https://github.com/Santir9515/break-scheduler/actions/workflows/ci.yml/badge.svg)](https://github.com/Santir9515/break-scheduler/actions/workflows/ci.yml)
+
 Asignación automática de breaks (almuerzos) para call centers, optimizando el cumplimiento por intervalo de 30 minutos contra el requerido del cliente (VN Global × Claro).
 
 - **Requerido** = cantidad de asesores necesarios por intervalo. Nunca se baja del 100%.
@@ -62,6 +64,7 @@ docker compose up -d --build
 - **Frontend** (no necesita backend; la API se simula): `cd frontend && npm install && npm test`
   - `npm run test:watch` las vuelve a correr al guardar.
   - Usa Vitest + Testing Library sobre jsdom. Las pruebas están junto al código (`*.test.js[x]`); los datos y la API simulada, en `src/test/`.
+- **CI** (GitHub Actions, `.github/workflows/ci.yml`): en cada push a `main` y en cada pull request corre todo lo anterior (la prueba de punta a punta, contra una base PostgreSQL descartable), el build del frontend y la construcción de las dos imágenes Docker.
   - Cubren la lógica (horarios, cobertura, importadores de Excel, análisis CMS) y las pantallas: login, confirmación de jornada, vista del asesor y del supervisor (dashboard, sesiones, asesores, breaks, alertas, CMS y carga de archivos).
 (38 verificaciones: autenticación, permisos, carga masiva, planificación, sesiones, asignación idempotente, cierre y reasignación).
 

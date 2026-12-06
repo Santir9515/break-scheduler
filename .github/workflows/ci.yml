@@ -1,0 +1,97 @@
+# Integración continua: corre las pruebas en cada push a main y en cada pull request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Un push nuevo cancela la corrida anterior de la misma rama
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (unitarias + punta a punta)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      # Base descartable solo para las pruebas
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: bsched
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: breakscheduler
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U bsched"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      NODE_ENV: development
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_USER: bsched
+      DB_PASSWORD: ci
+      DB_NAME: breakscheduler
+      PORT: 3001
+      BOOTSTRAP_TENANT_SLUG: ci
+      BOOTSTRAP_ADMIN_PASSWORD: Ci-admin-123456
+      DEFAULT_ADVISOR_PASSWORD: claro123   # la prueba de punta a punta lo usa para loguear asesores
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Pruebas unitarias
+        run: npm test
+      - name: Migraciones
+        run: npm run migrate
+      - name: Levantar la API
+        run: |
+          node src/index.js > api.log 2>&1 &
+          for i in $(seq 30); do curl -fs localhost:3001/health && exit 0; sleep 1; done
+          cat api.log; exit 1
+      - name: Prueba de punta a punta
+        run: BASE=http://localhost:3001 SLUG=ci ADMIN_PWD=Ci-admin-123456 npm run test:smoke
+      - name: Log de la API
+        if: failure()
+        run: cat api.log
+
+  frontend:
+    name: Frontend (pruebas + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # Sin package-lock en el repo: npm install
+      - run: npm install --no-audit --no-fund
+      - name: Pruebas
+        run: npm test
+      - name: Build
+        run: npm run build
+
+  docker:
+    name: Imágenes Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t bsched-api ./backend
+      - run: docker build -t bsched-web ./frontend
