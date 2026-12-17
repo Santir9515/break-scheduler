@@ -165,3 +165,38 @@ test('pickBreak: turno nocturno, "ahora" después de medianoche', () => {
   assert.equal(pickBreak('me', '22:00', '06:00', 40, [], {}, {}, 1440 + t2m('01:10')), '01:30');
 });
 
+
+// ── Reparto equitativo: el break va a donde sobra más gente, no al primer horario sin faltante ──
+test('pickBreak: entre dos horarios sin faltante elige el de más margen (no el más temprano)', () => {
+  // 09:30–13:30, almuerzo 30: puede salir 11:00 o 11:30. 5 compañeros trabajando.
+  // 11:00 pide 3 (sobran 2), 11:30 pide 1 (sobran 4): antes salía 11:00 por ser el primero.
+  const others = Array.from({ length: 5 }, (_, k) => shift(`o${k}`, '09:00', '15:00'));
+  assert.equal(pickBreak('me', '09:30', '13:30', 30, others, { '11:00': 3, '11:30': 1 }), '11:30');
+});
+
+test('pickBreak: planificando a un grupo con el mismo turno, los breaks se reparten parejo', () => {
+  // 10 asesores 08:00–14:00 (almuerzo 30), requerido 5: la ventana tiene 6 horarios (09:30 a 12:00).
+  // Antes se amontonaban en 09:30 hasta llegar al requerido; ahora no más de 2 por horario.
+  const req = reqBetween('08:00', '14:00', 5);
+  const team = Array.from({ length: 10 }, (_, k) => shift(`a${k}`, '08:00', '14:00', null, 30));
+  for (const a of team) a.breakStart = pickBreak(a.userId, a.start, a.end, 30, team, req);
+  const bySlot = {};
+  for (const a of team) bySlot[a.breakStart] = (bySlot[a.breakStart] || 0) + 1;
+  assert.equal(Object.keys(bySlot).length, 6, JSON.stringify(bySlot));
+  assert.ok(Math.max(...Object.values(bySlot)) <= 2, JSON.stringify(bySlot));
+  // y en ningún momento quedan menos trabajando que el requerido
+  for (let t = t2m('08:00'); t < t2m('14:00'); t += 30) assert.ok(activeAt(team, null, t) >= 5, `faltante a las ${t}`);
+});
+
+test('pickBreak: con el mismo margen, va donde hay menos breaks', () => {
+  // sin requerido no hay margen que comparar: desempata por los breaks ya puestos
+  const others = [shift('a', '08:00', '17:00', '09:30', 30), shift('b', '08:00', '17:00', '09:30', 30)];
+  assert.equal(pickBreak('me', '08:00', '17:00', 30, others, {}), '10:00');
+});
+
+test('onBreakAt: cuenta a los que están en break, sin el propio asesor', () => {
+  const { onBreakAt } = require('../../src/lib/breakAlgo');
+  const o = [shift('a', '08:00', '17:00', '12:00'), shift('b', '08:00', '17:00'), shift('me', '08:00', '17:00', '12:00')];
+  assert.equal(onBreakAt(o, 'me', t2m('12:00')), 1);
+  assert.equal(onBreakAt(o, 'me', t2m('13:00')), 0);
+});

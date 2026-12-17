@@ -37,6 +37,17 @@ const activeAt = (others, excludeUserId, t) => {
   return n;
 };
 
+// Cuántos de los otros están en su break (dentro de su turno) en el minuto absoluto t
+const onBreakAt = (others, excludeUserId, t) => {
+  let n = 0;
+  for (const s of others) {
+    if (s.userId === excludeUserId) continue;
+    const { bsm, bem } = spanOf(s);
+    if (bsm != null && bsm <= t && t < bem) n++;
+  }
+  return n;
+};
+
 // others: [{ userId, start, end, lunchMins, breakStart|null, offset? }]
 // reqMap: { "00:00": 4, ... } del día del turno; reqMapNext: el del día siguiente (para lo posterior a
 // medianoche; si no se pasa, se usa el mismo). notBefore: minuto absoluto desde el que se puede
@@ -60,25 +71,34 @@ const pickBreak = (userId, start, end, lunchMins, others, reqMap, reqMapNext = r
     if (earliest > latest) return null; // la ventana de almuerzo ya pasó
   }
 
-  const cache = new Map(); // presentes por intervalo absoluto
-  const presentAt = t => {
-    if (!cache.has(t)) cache.set(t, activeAt(others, userId, t));
+  const cache = new Map(); // presentes y en break por intervalo absoluto
+  const countsAt = t => {
+    if (!cache.has(t)) cache.set(t, { present: activeAt(others, userId, t), onBreak: onBreakAt(others, userId, t) });
     return cache.get(t);
   };
-  let best = null, bestScore = Infinity;
+  // Criterio, en orden: (1) el menor faltante total contra el requerido; (2) el mayor margen en el peor
+  // intervalo que toca el break (trabajando − requerido; los intervalos sin requerido no limitan), así los
+  // breaks van a donde sobra más gente y se reparten en vez de amontonarse; (3) menos breaks ya puestos
+  // en esos intervalos; (4) el más temprano.
+  let best = null;
   for (let slot = Math.ceil(earliest / 30) * 30; slot <= Math.floor(latest / 30) * 30; slot += 30) {
-    let score = 0;
+    let deficit = 0, margin = Infinity, breaks = 0;
     for (let i = Math.floor(slot / 30); i < Math.ceil((slot + lunchMins) / 30); i++) {
       const t = i * 30;
       const req = (t >= 1440 ? reqMapNext : reqMap)[INTERVALS[((i % 48) + 48) % 48]] || 0;
+      const { present, onBreak } = countsAt(t);
+      breaks += onBreak;
       if (!req) continue;
-      const after = presentAt(t);
-      if (after < req) score += (req - after) * 1000;
-      else if (after === req) score += 1;
+      if (present < req) deficit += req - present;
+      margin = Math.min(margin, present - req);
     }
-    if (score < bestScore) { bestScore = score; best = slot; }
+    const better = !best
+      || deficit < best.deficit
+      || (deficit === best.deficit && (margin > best.margin
+        || (margin === best.margin && breaks < best.breaks)));
+    if (better) best = { slot, deficit, margin, breaks };
   }
-  return m2t(best != null ? best : Math.ceil(earliest / 30) * 30);
+  return m2t(best ? best.slot : Math.ceil(earliest / 30) * 30);
 };
 
-module.exports = { INTERVALS, pickBreak, activeAt, coveredIdxs };
+module.exports = { INTERVALS, pickBreak, activeAt, onBreakAt, coveredIdxs };
