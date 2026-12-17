@@ -200,3 +200,18 @@ test('onBreakAt: cuenta a los que están en break, sin el propio asesor', () => 
   assert.equal(onBreakAt(o, 'me', t2m('12:00')), 1);
   assert.equal(onBreakAt(o, 'me', t2m('13:00')), 0);
 });
+
+// ── Al reasignar se conserva el break que ya tiene salvo que haya uno estrictamente mejor ──
+test('pickBreak con keep: en un empate conserva el horario que ya tenía', () => {
+  // sin requerido ni otros, todos los horarios empatan: sin keep gana el primero (09:30)
+  assert.equal(pickBreak('me', '08:00', '17:00', 30, [], {}), '09:30');
+  assert.equal(pickBreak('me', '08:00', '17:00', 30, [], {}, {}, null, '12:00'), '12:00');
+});
+
+test('pickBreak con keep: lo cambia si hay un horario mejor, o si el suyo ya no es posible', () => {
+  // a las 12:00 pide 1 y solo está "a": salir ahí deja faltante, se va a otro horario
+  const others = [shift('a', '08:00', '17:00')];
+  assert.equal(pickBreak('me', '08:00', '17:00', 30, others, { '12:00': 1 }, {}, null, '12:00'), '09:30');
+  // el que tenía (10:00) ya pasó: elige desde "ahora" (11:00)
+  assert.equal(pickBreak('me', '08:00', '17:00', 30, [], {}, {}, t2m('11:00'), '10:00'), '11:00');
+});

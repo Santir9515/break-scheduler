@@ -1,7 +1,7 @@
 // Pruebas del servicio de breaks con la base simulada: sesiones de días vecinos
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { activeSessionsOf, relativeTo, assignForSession, planDay } = require('../../src/lib/breakService');
+const { activeSessionsOf, relativeTo, assignForSession, planDay, expectedOf, reassignPending } = require('../../src/lib/breakService');
 const { todayISO, addDays, dayNameOf } = require('../../src/lib/time');
 
 // Fechas relativas a hoy: las sesiones "de mañana" todavía no empezaron, así la hora real no influye
@@ -12,8 +12,10 @@ const row = (id, user, day, start, end, breakStart = null) => ({
   login_time: new Date(), campaign_id: null, break_start: breakStart ? `${breakStart}:00` : null, break_id: null,
 });
 
-// Cliente simulado: responde según la consulta y guarda lo que se le pidió
-const fakeClient = sessions => {
+// Cliente simulado: responde según la consulta y guarda lo que se le pidió.
+// schedules: jornadas de la semana tipo por día ({ jueves: [[userId, inicio, fin]] }); planned: breaks
+// planificados por fecha ({ fecha: [[userId, inicioJornada, break]] })
+const fakeClient = (sessions, { schedules = {}, planned = {} } = {}) => {
   const calls = [];
   const missed = new Set();
   return {
@@ -24,6 +26,16 @@ const fakeClient = sessions => {
       if (/FROM sessions s\s+JOIN users/.test(sql)) {
         const [, from, to] = params;
         return { rows: sessions.filter(s => s.day_date >= from && s.day_date <= to) };
+      }
+      if (/SELECT DISTINCT user_id, day_date FROM sessions/.test(sql)) {
+        const [, from, to] = params;
+        return { rows: sessions.filter(s => s.day_date >= from && s.day_date <= to).map(s => ({ user_id: s.user_id, day_date: s.day_date })) };
+      }
+      if (/FROM users u JOIN weekly_schedules/.test(sql)) {
+        return { rows: (schedules[params[1]] || []).map(([id, st, e]) => ({ id, campaign_id: null, start_time: `${st}:00`, end_time: `${e}:00` })) };
+      }
+      if (/SELECT user_id, break_start, plan_start FROM breaks/.test(sql)) {
+        return { rows: (planned[params[1]] || []).map(([uid, ps, bs]) => ({ user_id: uid, plan_start: `${ps}:00`, break_start: `${bs}:00` })) };
       }
       if (/SELECT id, day_date FROM sessions/.test(sql)) {
         const s = sessions.find(x => x.id === params[0]);
@@ -90,6 +102,57 @@ test('assignForSession: un supervisor que reasigna sin horario posible conserva 
   const out = await assignForSession(c, 't1', 'me', { force: true });
   assert.deepEqual({ missed: out.missed, kept: out.kept }, { missed: true, kept: true });
   assert.ok(!c.calls.some(x => /INSERT INTO breaks|break_missed_at/.test(x.sql)));
+});
+
+// Los que todavía no entraron cuentan al asignar y reasignar (caso del miércoles 16/12/2026: cuando se iba
+// el nocturno a las 06:00, los breaks de la mañana se corrían a las 07:30 porque nadie más estaba logueado)
+
+test('expectedOf: jornadas que todavía no empezaron, de asesores sin sesión ese día, con su break planificado', async () => {
+  // martes 8/12 a las 10:00
+  const c = fakeClient([row('s', 'f', '2026-12-08', '14:00', '20:00')], {
+    schedules: {
+      lunes: [['n', '22:00', '06:00']],                                    // empezó ayer: no
+      martes: [['c', '08:00', '14:00'], ['e', '11:00', '17:00'], ['f', '14:00', '20:00']],
+      miércoles: [['m', '00:00', '06:00']],                                // mañana: sí
+    },
+    planned: { '2026-12-08': [['e', '11:00', '13:30']] },
+  });
+  const out = await expectedOf(c, 't1', '2026-12-08', '2026-12-08', 600);
+  // c ya tendría que haber entrado (ausente); f ya tiene sesión
+  assert.deepEqual(out.map(x => [x.userId, x.dayDate, x.breakStart]),
+    [['e', '2026-12-08', '13:30'], ['m', '2026-12-09', null]]);
+});
+
+test('assignForSession: cuenta a los que todavía no entraron, con su break planificado', async () => {
+  // requerido 1. "me" y "b" entran 06:00; "b" sale a break 10:00. "c" entra 08:00 (todavía no se logueó).
+  // Sin contar a "c", de 07:30 a 09:30 da todo igual y el break iría al primero (07:30), cuando solo queda
+  // "b". Con "c" presente desde las 08:00, ahí sobra gente: 08:00.
+  const sessions = [row('b', 'b', D(1), '06:00', '12:00', '10:00'), row('me', 'me', D(1), '06:00', '12:00')];
+  const day = dayNameOf(D(1));
+  let c = fakeClient(sessions, { schedules: { [day]: [['c', '08:00', '14:00']] } });
+  assert.equal((await assignForSession(c, 't1', 'me')).row.break_start, '08:00:00');
+  // si "c" tiene planificado su break a las 08:00, a esa hora no suma: 08:30
+  c = fakeClient(sessions, { schedules: { [day]: [['c', '08:00', '14:00']] }, planned: { [D(1)]: [['c', '08:00', '08:00']] } });
+  assert.equal((await assignForSession(c, 't1', 'me')).row.break_start, '08:30:00');
+});
+
+test('reassignPending: al irse el nocturno no amontona los breaks al principio de la mañana', async () => {
+  // requerido 1. Ya se fue el nocturno de 00:00–06:00. "a" (06–12) tiene planificado 09:00 y "c" (07–13),
+  // que todavía no entró, 10:00. Contando a "c", 09:00 está cubierto: no se mueve. Antes, sin "c", parecía
+  // que no había nadie más y el break saltaba a las 07:30.
+  const c = fakeClient([row('a', 'a', D(1), '06:00', '12:00', '09:00')], {
+    schedules: { [dayNameOf(D(1))]: [['c', '07:00', '13:00']] }, planned: { [D(1)]: [['c', '07:00', '10:00']] },
+  });
+  assert.deepEqual(await reassignPending(c, 't1', D(1)), []);
+});
+
+test('reassignPending: mueve el break si el horario nuevo es mejor', async () => {
+  // "a" tiene 07:30 y a esa hora no queda nadie (requerido 1); desde las 08:00 está "c": pasa a 08:00
+  const c = fakeClient([row('a', 'a', D(1), '06:00', '12:00', '07:30')], {
+    schedules: { [dayNameOf(D(1))]: [['c', '08:00', '14:00']] },
+  });
+  const changed = await reassignPending(c, 't1', D(1));
+  assert.deepEqual(changed.map(x => [x.userId, x.breakStart]), [['a', '08:00']]);
 });
 
 // Cliente simulado para planDay: jornadas por día de la semana y breaks ya planificados por fecha

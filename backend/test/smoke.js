@@ -295,12 +295,14 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
     r = await call('GET', '/api/users', sup); ok(r.status === 200 && r.data.length > 0, 'el resto de los clientes sigue intacto');
 
     // Aviso de reasignación por el socket, en un cliente aparte. Escenario determinístico: requerido 1 en
-    // todo el día y dos asesores con el mismo turno (empieza 1 h antes de ahora, dura 5 h, almuerzo 25 min).
-    // A recibe el primer horario libre (E) y B el siguiente (E+30) para no dejar el intervalo en 0.
-    // Al cerrar A, B pasa a E: eso tiene que avisarse solo a los supervisores de ese cliente.
+    // todo el día; A y B con el mismo turno (empieza 1 h antes de ahora, dura 5 h, almuerzo 25 min) y C
+    // que entra 2:30 h después del inicio (turno de 3 h). A recibe el primer horario (S+90) y B el
+    // siguiente (S+120) para no dejar el intervalo en 0. Al cerrar A, a las S+120 B dejaría a nadie
+    // trabajando; desde S+150 está C: B pasa a S+150. Eso tiene que avisarse solo a los supervisores de
+    // ese cliente.
     const nowM = nowAR().getHours() * 60 + nowAR().getMinutes();
     const S = Math.floor(nowM / 30) * 30 - 60;
-    if (S < 0 || S + 300 >= 1440) {
+    if (S < 0 || S + 330 >= 1440) {
       console.log('  (fuera de 01:00–20:00: se saltea el aviso por socket, el turno de prueba cruzaría la medianoche)');
     } else {
       console.log('Aviso de reasignación por el socket');
@@ -315,7 +317,7 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
       const req1 = Object.fromEntries(Array.from({ length: 48 }, (_, i) => [hhmm(i * 30), 1]));
       r = await call('POST', '/api/schedules/required/bulk', ssup, { required: { [today]: req1 } });
       ok(r.status === 200, 'requerido 1 en todo el día');
-      for (const [dni, name] of [['sa', 'Ana Socket'], ['sb', 'Beto Socket']]) {
+      for (const [dni, name] of [['sa', 'Ana Socket'], ['sb', 'Beto Socket'], ['sc', 'Ceci Socket']]) {
         await call('POST', '/api/users', ssup, { dni, name, password: 'inicial1' });
       }
       const A = await first('sa', 'inicial1'), B = await first('sb', 'inicial1');
@@ -325,6 +327,9 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
       const sB = (await call('POST', '/api/sessions', B.token, turno)).data.id;
       const bB = (await call('POST', `/api/breaks/assign/${sB}`, B.token)).data.break_start?.slice(0, 5);
       ok(bA === hhmm(S + 90) && bB === hhmm(S + 120), `breaks iniciales A ${bA}, B ${bB} (esperado ${hhmm(S + 90)} y ${hhmm(S + 120)})`);
+      const C = await first('sc', 'inicial1');
+      r = await call('POST', '/api/sessions', C.token, { actualStart: hhmm(S + 150), actualEnd: hhmm(S + 330) });
+      ok(r.status === 201, `C entra con turno desde ${hhmm(S + 150)}`);
 
       const supSk = await connectSocket(ssup);
       const advSk = await connectSocket(B.token);
@@ -338,10 +343,10 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
       ok(r.status === 200 && r.data.reassignment?.reason === 'supervisor', 'el supervisor cierra la sesión de A y la respuesta trae el aviso');
       const ev = await got;
       ok(ev?.type === 'reassignment' && ev.reason === 'supervisor' && ev.leaving === 'Ana Socket', 'el supervisor recibe el aviso por el socket');
-      ok(ev?.changed?.length === 1 && ev.changed[0].name === 'Beto Socket' && ev.changed[0].breakStart === hhmm(S + 90),
-        `el aviso dice que el break de B pasó a ${hhmm(S + 90)}`);
+      ok(ev?.changed?.length === 1 && ev.changed[0].name === 'Beto Socket' && ev.changed[0].breakStart === hhmm(S + 150),
+        `el aviso dice que el break de B pasó a ${hhmm(S + 150)}`);
       ok(ev?.id === r.data.reassignment?.id, 'el aviso del socket y el de la respuesta son el mismo (no se duplica)');
-      ok((await advAssigned)?.breakStart === hhmm(S + 90), 'el asesor recibe su break nuevo (break:assigned)');
+      ok((await advAssigned)?.breakStart === hhmm(S + 150), 'el asesor recibe su break nuevo (break:assigned)');
       ok((await advGot) === null, 'el asesor NO recibe el aviso con nombres de otros');
       ok((await otherGot) === null, 'el supervisor de otro cliente NO recibe el aviso');
 

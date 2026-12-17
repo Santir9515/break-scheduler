@@ -73,13 +73,14 @@ const assignForSession = async (client, tenantId, sessionId, { force = false, re
   const { rows: [sess] } = await client.query(
     'SELECT id, day_date FROM sessions WHERE id=$1 AND tenant_id=$2 AND active = true', [sessionId, tenantId]);
   if (!sess) return null;
-  const all = await activeSessionsOf(client, tenantId, sess.day_date);
-  const me = all.find(s => s.sessionId === sessionId);
+  const active = await activeSessionsOf(client, tenantId, sess.day_date);
+  const me = active.find(s => s.sessionId === sessionId);
   if (!me) return null;
   if (me.breakStart && !force) {
     const { rows: [b] } = await client.query('SELECT * FROM breaks WHERE session_id=$1', [sessionId]);
     return { row: b, created: false };
   }
+  const all = [...active, ...await expectedOf(client, tenantId, sess.day_date)];
   const [reqMap, reqNext] = await requiredMapsFor(client, tenantId, me);
   const bs = pickBreak(me.userId, me.start, me.end, me.lunchMins, relativeTo(all, me), reqMap, reqNext, nowOn(me.dayDate));
   if (!bs) {
@@ -106,17 +107,22 @@ const breakAlreadyStarted = ({ start, breakStart }, dateISO, today, nm) => {
 
 // Reasigna los breaks que todavía no empezaron (se llama al terminar una sesión). Revisa las sesiones
 // de la fecha y de los días vecinos: si se va un nocturno de ayer, puede cambiar la madrugada de hoy.
+// Cuenta también a los que todavía no entraron (expectedOf): sin ellos, los intervalos siguientes
+// parecen vacíos y todos los breaks se corrían al primer horario libre. Un break solo se mueve si el
+// horario nuevo es estrictamente mejor que el que tiene.
 const reassignPending = async (client, tenantId, dateISO = todayISO()) => {
   await lock(client, tenantId);
-  const all = await activeSessionsOf(client, tenantId, dateISO);
+  const active = await activeSessionsOf(client, tenantId, dateISO);
   const today = todayISO();
   const nm = nowMins();
+  const all = [...active, ...await expectedOf(client, tenantId, dateISO, today, nm)];
   const changed = [];
-  for (const s of all) {
+  for (const s of active) {
     if (!s.breakStart) continue;                       // sin break: lo asigna el job
     if (breakAlreadyStarted(s, s.dayDate, today, nm)) continue; // ya empezó o pasó
     const [reqMap, reqNext] = await requiredMapsFor(client, tenantId, s);
-    const nb = pickBreak(s.userId, s.start, s.end, s.lunchMins, relativeTo(all, s), reqMap, reqNext, nowOn(s.dayDate, today, nm));
+    const nb = pickBreak(s.userId, s.start, s.end, s.lunchMins, relativeTo(all, s), reqMap, reqNext,
+      nowOn(s.dayDate, today, nm), s.breakStart);
     if (nb && nb !== s.breakStart) {
       const row = await saveBreak(client, s, tenantId, nb, 'auto_logout');
       s.breakStart = nb;
@@ -151,6 +157,28 @@ const neighborDay = async (client, tenantId, dateISO, offset) => {
   const planned = new Map(rows.filter(r => r.break_start && r.plan_start)
     .map(r => [`${r.user_id}|${r.plan_start.slice(0, 5)}`, r.break_start.slice(0, 5)]));
   return items.map(it => ({ ...it, offset, breakStart: planned.get(`${it.userId}|${it.start}`) || null }));
+};
+
+// Los que todavía no entraron: jornadas de la fecha y de los días vecinos (con su break planificado)
+// que aún no empezaron y de asesores sin sesión ese día. Al asignar en vivo cuentan como presentes
+// desde su hora de entrada, igual que en el plan del día. Si ya pasó su hora y no se loguearon, se los
+// toma como ausentes. dayDate: fecha de la jornada (para ubicarlos con relativeTo).
+const expectedOf = async (client, tenantId, dateISO, today = todayISO(), nm = nowMins()) => {
+  const { rows } = await client.query(
+    `SELECT DISTINCT user_id, day_date FROM sessions WHERE tenant_id=$1 AND day_date BETWEEN $2 AND $3`,
+    [tenantId, addDays(dateISO, -1), addDays(dateISO, 1)]);
+  const logged = new Set(rows.map(r => `${r.user_id}|${r.day_date}`));
+  const out = [];
+  for (const n of [-1, 0, 1]) {
+    const day = addDays(dateISO, n);
+    const shift = Math.round((Date.parse(day) - Date.parse(today)) / 86400000) * 1440;
+    for (const it of await neighborDay(client, tenantId, day, 0)) {
+      if (logged.has(`${it.userId}|${day}`)) continue;  // ya entró (o entró y se fue)
+      if (t2m(it.start) + shift <= nm) continue;         // ya tendría que haber entrado: ausente
+      out.push({ ...it, dayDate: day, sessionId: null, expected: true });
+    }
+  }
+  return out;
 };
 
 // Planifica los breaks de una fecha para todos los asesores con jornada ese día
@@ -245,7 +273,7 @@ const missedAlert = async (client, tenantId, out) => {
 const emitReassigned = (io, tenantId, alert) => alert && io?.to(supervisorsRoom(tenantId)).emit('breaks:reassigned', alert);
 
 module.exports = {
-  assignForSession, reassignPending, planDay, activeSessionsOf, requiredMap,
+  assignForSession, reassignPending, planDay, activeSessionsOf, expectedOf, requiredMap,
   breakEvent, emitAssigned, lock, advisoryLock,
   supervisorsRoom, reassignmentAlert, emitReassigned, breakAlreadyStarted, relativeTo, missedAlert, nowOn,
 };

@@ -52,8 +52,10 @@ const onBreakAt = (others, excludeUserId, t) => {
 // reqMap: { "00:00": 4, ... } del día del turno; reqMapNext: el del día siguiente (para lo posterior a
 // medianoche; si no se pasa, se usa el mismo). notBefore: minuto absoluto desde el que se puede
 // empezar (el "ahora" del asesor; null = sin límite, como al planificar otro día).
+// keep: el break que ya tiene ('HH:MM', al reasignar); si sigue siendo posible, solo se cambia por uno
+// estrictamente mejor, así no se le mueve el horario al asesor por un empate.
 // Devuelve 'HH:MM' o null (sin almuerzo, o ya pasó todo horario posible).
-const pickBreak = (userId, start, end, lunchMins, others, reqMap, reqMapNext = reqMap, notBefore = null) => {
+const pickBreak = (userId, start, end, lunchMins, others, reqMap, reqMapNext = reqMap, notBefore = null, keep = null) => {
   if (!lunchMins) return null;
   const sm = t2m(start);
   let em = t2m(end);
@@ -80,8 +82,15 @@ const pickBreak = (userId, start, end, lunchMins, others, reqMap, reqMapNext = r
   // intervalo que toca el break (trabajando − requerido; los intervalos sin requerido no limitan), así los
   // breaks van a donde sobra más gente y se reparten en vez de amontonarse; (3) menos breaks ya puestos
   // en esos intervalos; (4) el más temprano.
+  const slots = [];
+  for (let slot = Math.ceil(earliest / 30) * 30; slot <= Math.floor(latest / 30) * 30; slot += 30) slots.push(slot);
+  if (keep) {
+    let k = t2m(keep);
+    if (k < sm) k += 1440; // break después de medianoche
+    if (k >= earliest && k <= latest) slots.unshift(k); // se evalúa primero: los empates lo conservan
+  }
   let best = null;
-  for (let slot = Math.ceil(earliest / 30) * 30; slot <= Math.floor(latest / 30) * 30; slot += 30) {
+  for (const slot of slots) {
     let deficit = 0, margin = Infinity, breaks = 0;
     for (let i = Math.floor(slot / 30); i < Math.ceil((slot + lunchMins) / 30); i++) {
       const t = i * 30;
