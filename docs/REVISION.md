@@ -43,9 +43,9 @@ Alcance: `break-scheduler.jsx` (frontend, 2189 líneas, versión de la PC de San
 - README al día: plataforma para varios clientes, panel, pruebas y seguridad.
 - Turnos que cruzan días: el algoritmo mide todo en una línea de tiempo continua; cuenta las sesiones de ayer, hoy y mañana (el nocturno de ayer cubre la madrugada de hoy; uno de hoy 22–06 ya no parece presente a las 05:00 de hoy) y después de medianoche usa el requerido del día siguiente.
 - Pruebas en el navegador (datos inventados): ya no se asignan breaks en el pasado (si entró cuando ya pasó su ventana de almuerzo, la sesión queda "sin horario posible" y el supervisor recibe un aviso); "Finalizar" pide confirmación; los logos se ven aunque la API esté en otro puerto o subdominio.
+- Planificación con turnos nocturnos: `planDay` usa la misma línea de tiempo continua que los breaks del día. El nocturno de la noche anterior (por ejemplo 22–06) cubre la madrugada del plan, con el break que ya tenga planificado; las jornadas del día siguiente cuentan después de medianoche, y lo posterior a medianoche se compara con el requerido del día siguiente.
 - CI con GitHub Actions: pruebas de backend y frontend, prueba de punta a punta e imágenes Docker en cada push.
 
 ## Pendiente (hoja de ruta)
-- Planificación con turnos nocturnos: al planificar los breaks del día siguiente solo se cuentan las jornadas de ese día; el nocturno programado para la noche anterior (por ejemplo 22–06) no cuenta en la madrugada del plan. Mismo arreglo que ya tienen los breaks del día (línea de tiempo continua con los días vecinos), pero en `planDay`.
 - Avisos al supervisor persistentes: las alertas de reasignación y de "sin horario de break" viajan solo por el socket y se guardan en el navegador; si el supervisor no tiene la pantalla abierta en ese momento, no las ve. Guardarlas en el servidor (tabla de alertas por cliente) y cargarlas al entrar.
 - Supervisor en el celular (menor): se puede usar, pero la barra de pestañas y las tablas se desplazan de costado. Los supervisores trabajan en computadora; mejorar solo si hace falta.

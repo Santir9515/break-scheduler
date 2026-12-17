@@ -1,7 +1,7 @@
 // Pruebas del servicio de breaks con la base simulada: sesiones de días vecinos
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { activeSessionsOf, relativeTo, assignForSession } = require('../../src/lib/breakService');
+const { activeSessionsOf, relativeTo, assignForSession, planDay } = require('../../src/lib/breakService');
 const { todayISO, addDays, dayNameOf } = require('../../src/lib/time');
 
 // Fechas relativas a hoy: las sesiones "de mañana" todavía no empezaron, así la hora real no influye
@@ -90,4 +90,67 @@ test('assignForSession: un supervisor que reasigna sin horario posible conserva 
   const out = await assignForSession(c, 't1', 'me', { force: true });
   assert.deepEqual({ missed: out.missed, kept: out.kept }, { missed: true, kept: true });
   assert.ok(!c.calls.some(x => /INSERT INTO breaks|break_missed_at/.test(x.sql)));
+});
+
+// Cliente simulado para planDay: jornadas por día de la semana y breaks ya planificados por fecha
+const planClient = (schedules, plannedByDate = {}) => {
+  const calls = [];
+  let inserted = null;
+  return {
+    calls, inserted: () => inserted,
+    query: async (sql, params = []) => {
+      calls.push({ sql, params });
+      if (/pg_advisory_xact_lock|DELETE FROM breaks/.test(sql)) return { rows: [] };
+      if (/FROM users u JOIN weekly_schedules/.test(sql)) {
+        return { rows: (schedules[params[1]] || []).map(([id, s, e]) => ({ id, campaign_id: null, start_time: `${s}:00`, end_time: `${e}:00` })) };
+      }
+      if (/SELECT user_id, break_start, plan_start FROM breaks/.test(sql)) {
+        return { rows: (plannedByDate[params[1]] || []).map(([uid, ps, bs]) => ({ user_id: uid, plan_start: `${ps}:00`, break_start: `${bs}:00` })) };
+      }
+      if (/FROM required_intervals/.test(sql)) {
+        return { rows: Array.from({ length: 48 }, (_, i) => ({ iv: `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`, required: 1 })) };
+      }
+      if (/INSERT INTO breaks/.test(sql)) {
+        const [, , uids, bss] = params;
+        inserted = Object.fromEntries(uids.map((u, i) => [u, bss[i]]));
+        return { rows: [] };
+      }
+      throw new Error(`consulta no simulada: ${sql}`);
+    },
+  };
+};
+
+// Martes 8/12/2026: el lunes a la noche hay un nocturno 22–06
+const PLAN = '2026-12-08';
+
+test('planDay: el nocturno de la noche anterior cubre la madrugada del plan', async () => {
+  // requerido 1 todo el día; "me" entra 03:00 y "d" 06:00. El nocturno del lunes cubre hasta las 06:00:
+  // todo está cubierto y gana el primero (04:30). Antes no se lo contaba y el break se iba a las 06:00.
+  const c = planClient({
+    lunes: [['n', '22:00', '06:00']],
+    martes: [['me', '03:00', '11:00'], ['d', '06:00', '14:00']],
+  });
+  await planDay(c, 't1', PLAN);
+  assert.equal(c.inserted().me, '04:30');
+});
+
+test('planDay: el nocturno de la noche anterior cuenta con el break que ya tiene planificado', async () => {
+  // el nocturno está en break 04:30–05:10: a esa hora no cubre, el de "me" pasa a las 05:30
+  const c = planClient({
+    lunes: [['n', '22:00', '06:00']],
+    martes: [['me', '03:00', '11:00'], ['d', '06:00', '14:00']],
+  }, { '2026-12-07': [['n', '22:00', '04:30']] });
+  await planDay(c, 't1', PLAN);
+  assert.equal(c.inserted().me, '05:30');
+});
+
+test('planDay: un nocturno del día planificado usa el requerido del día siguiente después de medianoche', async () => {
+  const c = planClient({ martes: [['me', '22:00', '06:00']], miércoles: [['x', '01:00', '09:00']] });
+  await planDay(c, 't1', PLAN);
+  const req = c.calls.filter(x => /FROM required_intervals/.test(x.sql)).map(x => x.params[1]);
+  assert.deepEqual(req, ['martes', 'miércoles']);
+  // pide jornadas del día anterior y del siguiente
+  const days = c.calls.filter(x => /weekly_schedules/.test(x.sql)).map(x => x.params[1]);
+  assert.deepEqual(days, ['martes', 'lunes', 'miércoles']);
+  assert.ok(c.inserted().me, 'planifica su break');
 });

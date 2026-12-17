@@ -126,35 +126,63 @@ const reassignPending = async (client, tenantId, dateISO = todayISO()) => {
   return changed;
 };
 
-// Planifica los breaks de una fecha para todos los asesores con jornada ese día
-// (reemplaza los planificados anteriores). Debe llamarse dentro de una transacción. Devuelve la cantidad.
-const planDay = async (client, tenantId, dateISO) => {
-  const dayName = dayNameOf(dateISO);
-  await lock(client, tenantId);
-  const { rows: advs } = await client.query(
+// Jornadas (de la semana tipo) de los asesores activos para un día de la semana
+const schedulesOf = async (client, tenantId, dayName) => {
+  const { rows } = await client.query(
     `SELECT u.id, u.campaign_id, ws.start_time, ws.end_time
      FROM users u JOIN weekly_schedules ws ON ws.user_id = u.id AND ws.day_name=$2
      WHERE u.tenant_id=$1 AND u.active=true AND u.role='advisor'
        AND ws.is_off=false AND ws.start_time IS NOT NULL AND ws.end_time IS NOT NULL
      ORDER BY ws.start_time, u.name`, [tenantId, dayName]);
-
-  await client.query('DELETE FROM breaks WHERE tenant_id=$1 AND planned=true AND planned_date=$2', [tenantId, dateISO]);
-
-  const items = advs.map(a => ({
+  return rows.map(a => ({
     userId: a.id, campaignId: a.campaign_id,
     start: a.start_time.slice(0, 5), end: a.end_time.slice(0, 5),
     lunchMins: lunchFor(a.start_time, a.end_time), breakStart: null,
   }));
+};
+
+// Jornadas de un día vecino ubicadas en la línea de tiempo del día planificado (offset ±1440), con el
+// break que ya tengan planificado para esa jornada (si no tienen, cuentan trabajando todo el turno)
+const neighborDay = async (client, tenantId, dateISO, offset) => {
+  const items = await schedulesOf(client, tenantId, dayNameOf(dateISO));
+  const { rows } = await client.query(
+    `SELECT user_id, break_start, plan_start FROM breaks
+     WHERE tenant_id=$1 AND planned_date=$2 AND (planned = true OR confirmed = true)`, [tenantId, dateISO]);
+  const planned = new Map(rows.filter(r => r.break_start && r.plan_start)
+    .map(r => [`${r.user_id}|${r.plan_start.slice(0, 5)}`, r.break_start.slice(0, 5)]));
+  return items.map(it => ({ ...it, offset, breakStart: planned.get(`${it.userId}|${it.start}`) || null }));
+};
+
+// Planifica los breaks de una fecha para todos los asesores con jornada ese día
+// (reemplaza los planificados anteriores). Debe llamarse dentro de una transacción. Devuelve la cantidad.
+// Igual que los breaks del día, mide todo en una línea de tiempo continua: el nocturno de la noche
+// anterior (p. ej. 22–06) cubre la madrugada, las jornadas del día siguiente cuentan después de
+// medianoche, y lo posterior a medianoche se compara con el requerido del día siguiente.
+const planDay = async (client, tenantId, dateISO) => {
+  const dayName = dayNameOf(dateISO);
+  const nextName = dayNameOf(addDays(dateISO, 1));
+  await lock(client, tenantId);
+  const items = await schedulesOf(client, tenantId, dayName);
+
+  await client.query('DELETE FROM breaks WHERE tenant_id=$1 AND planned=true AND planned_date=$2', [tenantId, dateISO]);
+
+  const neighbors = [
+    ...await neighborDay(client, tenantId, addDays(dateISO, -1), -1440),
+    ...await neighborDay(client, tenantId, addDays(dateISO, 1), 1440),
+  ];
   const reqCache = new Map();
-  const reqFor = async cid => {
-    if (!reqCache.has(cid)) reqCache.set(cid, await requiredMap(client, tenantId, cid, dayName));
-    return reqCache.get(cid);
+  const reqFor = async (cid, dn) => {
+    const k = `${cid}|${dn}`;
+    if (!reqCache.has(k)) reqCache.set(k, await requiredMap(client, tenantId, cid, dn));
+    return reqCache.get(k);
   };
 
   // En orden de entrada: los ya planificados cuentan con su break; los pendientes, trabajando
+  const others = [...neighbors, ...items];
   for (const it of items) {
     if (!it.lunchMins) continue;
-    it.breakStart = pickBreak(it.userId, it.start, it.end, it.lunchMins, items, await reqFor(it.campaignId));
+    it.breakStart = pickBreak(it.userId, it.start, it.end, it.lunchMins, others,
+      await reqFor(it.campaignId, dayName), await reqFor(it.campaignId, nextName));
   }
   const ready = items.filter(i => i.breakStart);
   if (ready.length) {
