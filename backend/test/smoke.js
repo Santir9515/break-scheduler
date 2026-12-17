@@ -345,6 +345,18 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
       ok((await advGot) === null, 'el asesor NO recibe el aviso con nombres de otros');
       ok((await otherGot) === null, 'el supervisor de otro cliente NO recibe el aviso');
 
+      // El aviso queda guardado: el supervisor lo ve al entrar aunque no tuviera la pantalla abierta
+      r = await call('GET', '/api/alerts', ssup);
+      ok(r.status === 200 && r.data.alerts.some(a => a.id === ev.id) && r.data.seenAt === null, 'el aviso queda guardado y sin ver');
+      r = await call('GET', '/api/alerts', sup);
+      ok(r.status === 200 && !r.data.alerts.some(a => a.id === ev.id), 'otro cliente no ve el aviso guardado');
+      r = await call('GET', '/api/alerts', B.token);
+      ok(r.status === 403, 'un asesor no puede leer los avisos');
+      r = await call('POST', '/api/alerts/seen', ssup);
+      ok(r.status === 200 && Date.parse(r.data.seenAt) >= Date.parse(ev.timestamp), 'marcar como vistos');
+      r = await call('GET', '/api/alerts', ssup);
+      ok(r.data.seenAt && Date.parse(r.data.seenAt) >= Date.parse(ev.timestamp), 'el visto queda guardado para ese supervisor');
+
       // Cierre del propio asesor (reason logout): B se va y no hay a quién reasignar → sin aviso
       const none = nextEvent(supSk, 'breaks:reassigned', 1500);
       r = await call('DELETE', `/api/sessions/${sB}`, B.token);

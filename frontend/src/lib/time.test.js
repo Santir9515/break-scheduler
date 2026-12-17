@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { t2m, m2t, workedMins, lunchFor, breakEndOf, localISODate, tomorrowISO } from "./time";
+import { t2m, m2t, workedMins, lunchFor, breakEndOf, localISODate, tomorrowISO, fmtWhen, fmtClock } from "./time";
 
 describe("horarios", () => {
   it("convierte HH:MM ↔ minutos", () => {
@@ -32,5 +32,13 @@ describe("fecha de mañana", () => {
 
   it("formatea con ceros a la izquierda", () => {
     expect(localISODate(new Date(2026,0,5))).toBe("2026-01-05");
+  });
+});
+
+describe("fecha de un aviso", () => {
+  it("de hoy muestra la hora; de otro día, también la fecha", () => {
+    const now=new Date(2026,11,17,15,0);
+    expect(fmtWhen(new Date(2026,11,17,9,30),now)).toBe(fmtClock(new Date(2026,11,17,9,30)));
+    expect(fmtWhen(new Date(2026,11,5,9,30),now)).toBe(`05/12 ${fmtClock(new Date(2026,11,5,9,30))}`);
   });
 });

@@ -16,7 +16,7 @@ router.post('/assign/:sessionId', handle(async (req, res) => {
   }
   const out = await withTx(async c => {
     const r = await assignForSession(c, req.user.tenantId, req.params.sessionId, { force: isSup });
-    if (r?.missed && r.firstTime) r.alert = await missedAlert(c, r);
+    if (r?.missed && r.firstTime) r.alert = await missedAlert(c, req.user.tenantId, r);
     return r;
   });
   if (!out) return res.status(404).json({ error: 'Sesión activa no encontrada' });

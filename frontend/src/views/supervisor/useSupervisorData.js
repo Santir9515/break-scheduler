@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { sessionsAPI, usersAPI, schedulesAPI, getSocket } from "../../api";
+import { sessionsAPI, usersAPI, schedulesAPI, alertsAPI, getSocket } from "../../api";
 import { mapSession } from "../../lib/sessions";
-import { loadPendingAlerts, addPendingAlert, hasPendingAlert } from "../../lib/pendingAlerts";
+import { mergeAlerts, clearLegacyAlerts } from "../../lib/alerts";
 
 // Datos del supervisor. Cada 10 s (y con cada evento del socket) se refrescan las sesiones;
 // usuarios, requerido y jornadas, una vez por minuto o con syncData(true).
 // onReassigned(alerta): el servidor movió breaks al cerrarse sesiones (también las vencidas, que cierra solo).
+// Los avisos los guarda el servidor: se cargan al entrar (y una vez por minuto) y se suman los que llegan en vivo.
+// alertsSeenAt: hasta cuándo los vio este supervisor.
 export function useSupervisorData(onReassigned) {
   const onReassignedRef=useRef(onReassigned);
   onReassignedRef.current=onReassigned;
@@ -13,7 +15,14 @@ export function useSupervisorData(onReassigned) {
   const [users,setUsers]=useState([]);
   const [required,setRequired]=useState(null);
   const [weekly,setWeekly]=useState({});
-  const [pendingAlerts,setPendingAlerts]=useState(loadPendingAlerts);
+  const [alerts,setAlertsState]=useState([]);
+  const [alertsSeenAt,setAlertsSeenAt]=useState(undefined); // undefined = todavía no se cargó
+  const alertIds=useRef(new Set()); // para saber si un aviso del socket es nuevo
+  // Suma avisos a los que ya hay (sin repetir)
+  const addAlerts=useCallback(list=>{
+    list.forEach(a=>a?.id&&alertIds.current.add(a.id));
+    setAlertsState(prev=>mergeAlerts(prev,list));
+  },[]);
 
   const syncData=useCallback(async (full=true)=>{
     try {
@@ -30,18 +39,27 @@ export function useSupervisorData(onReassigned) {
     } catch {
       // sin conexión: se mantiene lo último y se reintenta en el próximo ciclo
     }
-    if (full) setPendingAlerts(loadPendingAlerts());
-  },[]);
+    if (full) {
+      try {
+        const res=await alertsAPI.list();
+        addAlerts(res.alerts||[]);
+        setAlertsSeenAt(res.seenAt||null);
+      } catch {
+        // se reintenta en el próximo ciclo completo
+      }
+    }
+  },[addAlerts]);
 
   useEffect(()=>{
+    clearLegacyAlerts();
     syncData(true);
     const t=setInterval(()=>syncData(false),10000);
     const tFull=setInterval(()=>syncData(true),60000);
     const socket=getSocket();
     const onEvent=()=>syncData(false);
     const onReassignedEvent=alert=>{
-      const isNew=!hasPendingAlert(alert.id);
-      setPendingAlerts(addPendingAlert(alert));
+      const isNew=!alertIds.current.has(alert.id);
+      addAlerts([alert]);
       if (isNew) onReassignedRef.current?.(alert);
       syncData(false);
     };
@@ -59,7 +77,13 @@ export function useSupervisorData(onReassigned) {
         socket.off("breaks:reassigned",onReassignedEvent);
       }
     };
-  },[syncData]);
+  },[syncData,addAlerts]);
 
-  return {sessions,users,required,weekly,pendingAlerts,setPendingAlerts,syncData};
+  // Abrir Alertas: los marca como vistos (ya, en pantalla; y en el servidor para la próxima vez)
+  const markAlertsSeen=useCallback(async ()=>{
+    setAlertsSeenAt(new Date().toISOString());
+    try { const r=await alertsAPI.markSeen(); if (r?.seenAt) setAlertsSeenAt(r.seenAt); } catch { /* se marca la próxima vez */ }
+  },[]);
+
+  return {sessions,users,required,weekly,alerts,alertsSeenAt,addAlerts,markAlertsSeen,syncData};
 }

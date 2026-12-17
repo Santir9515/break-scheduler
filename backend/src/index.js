@@ -63,6 +63,7 @@ app.use('/api/sessions', require('./routes/sessions'));
 app.use('/api/breaks', require('./routes/breaks'));
 app.use('/api/schedules', require('./routes/schedules'));
 app.use('/api/planned', require('./routes/planned'));
+app.use('/api/alerts', require('./routes/alerts'));
 app.use('/api/platform', require('./routes/platform').router);
 app.use('/api', require('./routes/tenant').router);
 

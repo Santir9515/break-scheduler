@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SupervisorView from "./SupervisorView";
-import { sessionsAPI, usersAPI, schedulesAPI, breaksAPI, plannedAPI, fakeSocket } from "../../api";
+import { sessionsAPI, usersAPI, schedulesAPI, breaksAPI, plannedAPI, alertsAPI, fakeSocket } from "../../api";
 import { advisor, apiSession, weekOf, requiredDay, xlsxFile } from "../../test/helpers";
 import { todayES, WEEK_DAYS } from "../../lib/time";
 
@@ -20,6 +20,7 @@ const renderView = async () => {
   return {user:userEvent.setup(),onLogout};
 };
 const tab = name => screen.getByRole("button",{name});
+const alertsTab = () => screen.getByRole("button",{name:/^Alertas/}); // "Alertas (n)" si hay sin ver
 // Aviso que arma el servidor cuando el cierre de una sesión mueve breaks de otros
 const REASSIGN = {id:"r1",type:"reassignment",reason:"supervisor",timestamp:"2026-12-06T17:00:00.000Z",
   leaving:"Asesor 1",changed:[{name:"Asesor 2",breakStart:"15:00",breakEnd:"15:45"}]};
@@ -32,6 +33,8 @@ beforeEach(() => {
   breaksAPI.assign.mockResolvedValue({break_start:"14:00:00",break_end:"14:45:00"});
   sessionsAPI.end.mockResolvedValue({changed:[{userId:"u2",breakStart:"15:00",breakEnd:"15:45"}],reassignment:REASSIGN});
   plannedAPI.list.mockResolvedValue({breaks:[]});
+  alertsAPI.list.mockResolvedValue({alerts:[],seenAt:"2026-12-01T00:00:00.000Z"});
+  alertsAPI.markSeen.mockResolvedValue({seenAt:new Date().toISOString()});
 });
 
 describe("Vista supervisor", () => {
@@ -72,12 +75,12 @@ describe("Vista supervisor", () => {
     await user.click(within(screen.getByText("Asesor 1").closest("tr")).getByRole("button",{name:"Finalizar"}));
     expect(await screen.findByText("Sesión finalizada. 1 break(s) reasignados.")).toBeInTheDocument();
     expect(sessionsAPI.end).toHaveBeenCalledWith("s1");
-    await user.click(tab("Alertas"));
+    await user.click(alertsTab());
     expect(screen.getByText("🔄 Break reasignado")).toBeInTheDocument();
     expect(screen.getByText(/fue desconectado\/a por un supervisor\. Breaks reasignados: Asesor 2 → 15:00/)).toBeInTheDocument();
     // el mismo aviso llega también por el socket: no se duplica ni repite el toast
     fakeSocket.emit("breaks:reassigned",REASSIGN);
-    expect(JSON.parse(localStorage.getItem("bsched_pending_alerts"))).toHaveLength(1);
+    expect(await screen.findAllByText("🔄 Break reasignado")).toHaveLength(1);
     expect(screen.queryByText(/Mirá Alertas/)).not.toBeInTheDocument();
   });
 
@@ -85,7 +88,7 @@ describe("Vista supervisor", () => {
     const {user}=await renderView();
     fakeSocket.emit("breaks:reassigned",{id:"m1",type:"missed",timestamp:new Date().toISOString(),name:"Asesor 3",start:"08:00",end:"17:00"});
     expect(await screen.findByText("Asesor 3: ya pasó su horario de almuerzo, no se asignó break. Mirá Alertas.")).toBeInTheDocument();
-    await user.click(tab("Alertas"));
+    await user.click(alertsTab());
     expect(screen.getByText("⚠ Sin horario de break")).toBeInTheDocument();
     expect(screen.getByText(/entró cuando ya había pasado su ventana de almuerzo/)).toBeInTheDocument();
   });
@@ -96,9 +99,31 @@ describe("Vista supervisor", () => {
     fakeSocket.emit("breaks:reassigned",{...REASSIGN,id:"r2",reason:"auto",leaving:"Asesor 3"});
     expect(await screen.findByText("Sesión vencida de Asesor 3: 1 break(s) reasignados. Mirá Alertas.")).toBeInTheDocument();
     expect(sessionsAPI.list.mock.calls.length).toBeGreaterThan(antes); // refresca las sesiones
-    await user.click(tab("Alertas"));
+    await user.click(alertsTab());
     expect(screen.getByText(/superó su horario de salida y el sistema cerró la sesión/)).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem("bsched_pending_alerts"))[0].id).toBe("r2");
+  });
+
+  it("al entrar muestra los avisos guardados en el servidor y cuenta los que no vio", async () => {
+    alertsAPI.list.mockResolvedValue({seenAt:"2026-12-06T16:00:00.000Z",alerts:[
+      {...REASSIGN,id:"viejo",timestamp:"2026-12-06T15:00:00.000Z"},
+      {id:"m9",type:"missed",timestamp:"2026-12-06T18:00:00.000Z",name:"Asesor 3",start:"08:00",end:"17:00"},
+    ]});
+    const {user}=await renderView();
+    expect(await screen.findByRole("button",{name:"Alertas (1)"})).toBeInTheDocument(); // solo el posterior al visto
+    expect(screen.queryByText(/Mirá Alertas/)).not.toBeInTheDocument(); // los guardados no hacen saltar avisos
+    await user.click(alertsTab());
+    expect(screen.getByText("🔄 Break reasignado")).toBeInTheDocument();
+    expect(screen.getByText("⚠ Sin horario de break")).toBeInTheDocument();
+    expect(alertsAPI.markSeen).toHaveBeenCalled();
+    await waitFor(()=>expect(tab("Alertas")).toBeInTheDocument()); // ya no quedan sin ver
+  });
+
+  it("un aviso que llega en vivo suma uno a la pestaña Alertas", async () => {
+    await renderView();
+    await waitFor(()=>expect(alertsAPI.list).toHaveBeenCalled());
+    fakeSocket.emit("breaks:reassigned",{...REASSIGN,id:"r3",timestamp:new Date().toISOString()});
+    expect(await screen.findByRole("button",{name:"Alertas (1)"})).toBeInTheDocument();
+    expect(localStorage.getItem("bsched_pending_alerts")).toBeNull(); // ya no se guardan en el navegador
   });
 
   it("reasigna un break desde Sesiones y desde Breaks", async () => {

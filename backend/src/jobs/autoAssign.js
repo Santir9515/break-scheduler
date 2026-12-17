@@ -31,7 +31,7 @@ async function closeStale(io) {
     const leavingUserIds = stale.filter(s => s.tenant_id === t).map(s => s.user_id);
     const { changed, alert } = await withTx(async c => {
       const changed = await reassignPending(c, t, today);
-      return { changed, alert: await reassignmentAlert(c, { reason: 'auto', leavingUserIds, changed }) };
+      return { changed, alert: await reassignmentAlert(c, { tenantId: t, reason: 'auto', leavingUserIds, changed }) };
     });
     io?.to(t).emit('session:ended', { auto: true });
     changed.forEach(ev => emitAssigned(io, t, ev));
@@ -53,7 +53,7 @@ async function assignPending(io) {
     try {
       const out = await withTx(async c => {
         const r = await assignForSession(c, s.tenant_id, s.id, { force: false });
-        if (r?.missed && r.firstTime) r.alert = await missedAlert(c, r);
+        if (r?.missed && r.firstTime) r.alert = await missedAlert(c, s.tenant_id, r);
         return r;
       });
       if (out?.created) emitAssigned(io, s.tenant_id, breakEvent(out.row));
@@ -63,11 +63,15 @@ async function assignPending(io) {
   if (rows.length) console.log(`[job] ${rows.length} break(s) revisados/asignados`);
 }
 
+// Los avisos al supervisor se guardan 30 días
+const ALERT_DAYS = 30;
+const purgeAlerts = () => query(`DELETE FROM alerts WHERE created_at < NOW() - ($1 || ' days')::interval`, [String(ALERT_DAYS)]);
+
 const start = io => {
   const tick = async () => {
     if (running) return;
     running = true;
-    try { await closeStale(io); await assignPending(io); }
+    try { await closeStale(io); await assignPending(io); await purgeAlerts(); }
     catch (e) { console.error('[job] error:', e); }
     finally { running = false; }
   };

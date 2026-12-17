@@ -76,7 +76,7 @@ router.delete('/:id', handle(async (req, res) => {
     if (!s) return null;
     const changed = await reassignPending(c, req.user.tenantId, s.day_date);
     const reason = req.user.role === 'supervisor' && s.user_id !== req.user.id ? 'supervisor' : 'logout';
-    const alert = await reassignmentAlert(c, { reason, leavingUserIds: [s.user_id], changed });
+    const alert = await reassignmentAlert(c, { tenantId: req.user.tenantId, reason, leavingUserIds: [s.user_id], changed });
     return { s, changed, alert };
   });
   if (!out) return res.status(404).json({ error: 'Sesión no encontrada' });

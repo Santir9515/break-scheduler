@@ -9,7 +9,7 @@ Una sola instalación atiende a **varios clientes** (organizaciones), cada uno c
 - **Requerido** = cantidad de asesores necesarios por intervalo. Nunca se baja del 100%.
 - Hasta **110%** el cliente lo paga; por encima se sugieren desconexiones (`activos − ceil(requerido × 1.1)`).
 - Almuerzo = 5 min por hora trabajada, con 90 min de margen al inicio y al final del turno.
-- Vista **supervisor** (dashboard, sesiones, asesores, breaks, alertas de reasignación en vivo, análisis CMS) y vista **asesor** (su jornada y su break).
+- Vista **supervisor** (dashboard, sesiones, asesores, breaks, alertas de reasignación en vivo y guardadas, análisis CMS) y vista **asesor** (su jornada y su break).
 - **Panel de la plataforma**: clientes (alta, logo, activación, borrado) y sus administradores.
 
 ## Stack (todo open source)
@@ -66,7 +66,7 @@ docker compose up -d --build
 - **Backend, unitarias** (algoritmo de breaks, horarios, cierre de sesiones, contraseñas, dominios y tokens; no necesitan base): `cd backend && npm ci && npm test`
 - **Backend, de punta a punta** (contra una API levantada **sobre una base descartable**: crea y borra datos): `cd backend && BASE=http://localhost:3001 SLUG=<slug> ADMIN_PWD=<clave> PLATFORM_PWD=<clave del panel> npm run test:smoke`
   - La API tiene que arrancar con `LOGIN_RATE_LIMIT` alto (por ejemplo 200): la prueba hace muchos logins desde la misma IP.
-  - ~140 verificaciones: autenticación y primer ingreso, permisos, carga masiva, planificación, sesiones, asignación y reasignación (con el aviso por socket), clientes, subdominios, logos y administradores de plataforma. Sin `PLATFORM_PWD` se saltea la parte de plataforma.
+  - ~140 verificaciones: autenticación y primer ingreso, permisos, carga masiva, planificación, sesiones, asignación y reasignación (con el aviso por socket y guardado), clientes, subdominios, logos y administradores de plataforma. Sin `PLATFORM_PWD` se saltea la parte de plataforma.
 - **Frontend** (no necesita backend; la API se simula): `cd frontend && npm ci && npm test`
   - `npm run test:watch` las vuelve a correr al guardar.
   - Usa Vitest + Testing Library sobre jsdom. Las pruebas están junto al código (`*.test.js[x]`); los datos y la API simulada, en `src/test/`.

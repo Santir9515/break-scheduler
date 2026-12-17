@@ -1,5 +1,5 @@
 import { card, cardBox } from "../../theme";
-import { fmtClock } from "../../lib/time";
+import { fmtWhen } from "../../lib/time";
 
 // Qué pasó con la sesión que provocó la reasignación (las alertas viejas no traen reason)
 const WHY = {
@@ -15,12 +15,12 @@ export default function AlertsTab({alerts}) {
     <div>
       <div className="mb-4">
         <div className="text-[15px] font-semibold text-ink">Alertas</div>
-        <div className="text-[12px] text-muted mt-0.75">Notificaciones de reasignación de breaks y eventos importantes.</div>
+        <div className="text-[12px] text-muted mt-0.75">Reasignaciones de breaks y asesores sin horario de break de los últimos 30 días (también los de cuando no tenías la pantalla abierta).</div>
       </div>
       {alerts.length===0?(
         <div className={`${cardBox} text-center p-12 text-faint`}>
           <div className="text-[32px] mb-2">✅</div>
-          <div className="font-semibold">Sin alertas pendientes</div>
+          <div className="font-semibold">Sin alertas</div>
         </div>
       ):(
         <div className={card}>
@@ -30,7 +30,7 @@ export default function AlertsTab({alerts}) {
                 <span className="text-[13px] font-semibold text-ink">
                   {a.type==="reassignment"?"🔄 Break reasignado":a.type==="missed"?"⚠ Sin horario de break":"⚠ Alerta"}
                 </span>
-                <span className="text-[11px] text-faint">{fmtClock(a.timestamp)}</span>
+                <span className="text-[11px] text-faint">{fmtWhen(a.timestamp)}</span>
               </div>
               {a.type==="reassignment"&&(
                 <div className="text-[12px] text-muted">

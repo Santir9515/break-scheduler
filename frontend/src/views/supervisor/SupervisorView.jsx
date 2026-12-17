@@ -1,8 +1,8 @@
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import { sessionsAPI, breaksAPI } from "../../api";
 import { badge, headerBtn } from "../../theme";
 import { todayES, fmtClock } from "../../lib/time";
-import { addPendingAlert } from "../../lib/pendingAlerts";
+import { unseenCount } from "../../lib/alerts";
 import { useToast } from "../../hooks/useToast";
 import Toast from "../../components/Toast";
 import Brand from "../../components/Brand";
@@ -31,7 +31,11 @@ export default function SupervisorView({auth,onLogout,onChangePassword}) {
     const quien=a.reason==="auto"?`Sesión vencida de ${a.leaving}`:a.leaving;
     showToast(`${quien}: ${a.changed.length} break(s) reasignados. Mirá Alertas.`,"warning");
   },[showToast]);
-  const {sessions,users,required,weekly,pendingAlerts,setPendingAlerts,syncData}=useSupervisorData(onReassigned);
+  const {sessions,users,required,weekly,alerts,alertsSeenAt,addAlerts,markAlertsSeen,syncData}=useSupervisorData(onReassigned);
+  // Avisos que este supervisor todavía no vio (incluidos los de cuando no tenía la pantalla abierta)
+  const unseen=alertsSeenAt===undefined?0:unseenCount(alerts,alertsSeenAt);
+  // Con Alertas abierta, lo que hay (y lo que llega) queda visto
+  useEffect(()=>{ if (tab==="alertas"&&unseen>0) markAlertsSeen(); },[tab,unseen,markAlertsSeen]);
 
   const activeSessions=useMemo(()=>sessions.filter(s=>s.active),[sessions]);
   const advisors=useMemo(()=>users.filter(u=>u.role==="advisor"),[users]);
@@ -55,17 +59,17 @@ export default function SupervisorView({auth,onLogout,onChangePassword}) {
     try {
       const res=await sessionsAPI.end(sessionId);
       const changed=res?.changed||[];
-      if (res?.reassignment) setPendingAlerts(addPendingAlert(res.reassignment));
+      if (res?.reassignment) addAlerts([res.reassignment]);
       await syncData(false);
       showToast(changed.length>0?`Sesión finalizada. ${changed.length} break(s) reasignados.`:"Sesión finalizada.",changed.length>0?"warning":"success");
     } catch(err) {
       showToast(err?.error||"No se pudo finalizar la sesión","error");
     }
-  },[syncData,showToast,setPendingAlerts,activeSessions]);
+  },[syncData,showToast,addAlerts,activeSessions]);
 
   const tabs=[
     ["dashboard","Dashboard"],["sesiones",`Sesiones (${activeSessions.length})`],["asesores",`Asesores (${advisors.length})`],
-    ["breaks","Breaks"],["alertas","Alertas"],["cms","Análisis CMS"],["config","Configuración"],
+    ["breaks","Breaks"],["alertas",unseen>0?`Alertas (${unseen})`:"Alertas"],["cms","Análisis CMS"],["config","Configuración"],
   ];
 
   return (
@@ -95,7 +99,7 @@ export default function SupervisorView({auth,onLogout,onChangePassword}) {
         {tab==="asesores"&&<AdvisorsTab advisors={advisors} weekly={weekly} activeSessions={activeSessions}
           syncData={syncData} showToast={showToast}/>}
         {tab==="breaks"&&<BreaksTab activeSessions={activeSessions} required={required} onReassign={reassignBreak} showToast={showToast}/>}
-        {tab==="alertas"&&<AlertsTab alerts={pendingAlerts}/>}
+        {tab==="alertas"&&<AlertsTab alerts={alerts}/>}
         {tab==="cms"&&<CmsTab cmsData={cmsData} setCmsData={setCmsData} advisors={advisors} weekly={weekly} showToast={showToast}/>}
         {tab==="config"&&<ConfigTab required={required} syncData={syncData} showToast={showToast}/>}
       </div>

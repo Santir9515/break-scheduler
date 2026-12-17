@@ -211,28 +211,35 @@ const emitAssigned = (io, tenantId, ev) => io?.to(tenantId).emit('break:assigned
 // Sala de los supervisores de un tenant (los avisos con nombres de otros asesores van solo ahí)
 const supervisorsRoom = tenantId => `${tenantId}:supervisores`;
 
-// Alerta para el supervisor cuando el cierre de una o más sesiones movió breaks de otros.
+// Guarda un aviso para los supervisores del tenant (dentro de la misma transacción que lo generó)
+const saveAlert = async (client, tenantId, alert) => {
+  await client.query('INSERT INTO alerts (id, tenant_id, data, created_at) VALUES ($1,$2,$3,$4)',
+    [alert.id, tenantId, alert, alert.timestamp]);
+  return alert;
+};
+
+// Alerta para el supervisor cuando el cierre de una o más sesiones movió breaks de otros (queda guardada).
 // reason: 'logout' (cerró el asesor), 'supervisor' (la cerró un supervisor) o 'auto' (vencida).
 // Devuelve null si no cambió ningún break.
-const reassignmentAlert = async (client, { reason, leavingUserIds, changed }) => {
+const reassignmentAlert = async (client, { tenantId, reason, leavingUserIds, changed }) => {
   if (!changed.length) return null;
   const ids = [...new Set([...leavingUserIds, ...changed.map(c => c.userId)])];
   const { rows } = await client.query('SELECT id, name FROM users WHERE id = ANY($1::uuid[])', [ids]);
   const nameOf = new Map(rows.map(r => [r.id, r.name]));
-  return {
+  return saveAlert(client, tenantId, {
     id: crypto.randomUUID(), type: 'reassignment', reason, timestamp: new Date().toISOString(),
     leaving: leavingUserIds.map(id => nameOf.get(id) || 'Asesor').join(', '),
     changed: changed.map(c => ({ name: nameOf.get(c.userId) || 'Asesor', breakStart: c.breakStart, breakEnd: c.breakEnd })),
-  };
+  });
 };
 
-// Alerta para el supervisor: el asesor entró cuando ya había pasado toda su ventana de almuerzo
-const missedAlert = async (client, out) => {
+// Alerta para el supervisor: el asesor entró cuando ya había pasado toda su ventana de almuerzo (queda guardada)
+const missedAlert = async (client, tenantId, out) => {
   const { rows: [u] } = await client.query('SELECT name FROM users WHERE id=$1', [out.userId]);
-  return {
+  return saveAlert(client, tenantId, {
     id: crypto.randomUUID(), type: 'missed', timestamp: new Date().toISOString(),
     name: u?.name || 'Asesor', start: out.start, end: out.end,
-  };
+  });
 };
 
 const emitReassigned = (io, tenantId, alert) => alert && io?.to(supervisorsRoom(tenantId)).emit('breaks:reassigned', alert);
