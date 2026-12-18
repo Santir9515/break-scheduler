@@ -233,6 +233,18 @@ test('planBreaks: el pulido corrige lo que una sola pasada deja con faltante', (
   assert.equal(faltante(pol), 0);
 });
 
+test('estimateBreaks: una pasada en orden; un break ya puesto solo cambia por uno estrictamente mejor', () => {
+  const { estimateBreaks } = require('../../src/lib/breakAlgo');
+  // requerido 1 todo el día. "x" trabaja de 06 a 14 sin break; "a" y "b" (08–14, almuerzo 30) no entraron.
+  const req = Object.fromEntries(INTERVALS.map(i => [i, 1]));
+  const pool = () => [shift('x', '06:00', '14:00', null, 30), shift('a', '08:00', '14:00', null, 30), shift('b', '08:00', '14:00', '11:00', 30)];
+  const p1 = pool();
+  estimateBreaks(p1.slice(1), p1, () => [req, req]);
+  // "a" ve a "b" a las 11:00 y elige el primero con margen (09:30); "b" conserva 11:00 (empata con 10:00)
+  assert.deepEqual(p1.slice(1).map(x => x.breakStart), ['09:30', '11:00']);
+  assert.equal(p1[0].breakStart, null); // a los que ya están no los toca
+});
+
 test('planBreaks: sin almuerzo no asigna y termina aunque no se estabilice', () => {
   const { planBreaks } = require('../../src/lib/breakAlgo');
   const items = [shift('x', '08:00', '09:00', null, 0), shift('y', '08:00', '17:00', null, 45)];

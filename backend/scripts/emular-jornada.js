@@ -15,7 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const XLSX = require(path.join(__dirname, '../../frontend/node_modules/xlsx')); // la dependencia está en el frontend
-const { pickBreak, planBreaks } = require('../src/lib/breakAlgo');
+const { pickBreak, planBreaks, estimateBreaks } = require('../src/lib/breakAlgo');
 const { lunchFor, t2m, m2t } = require('../src/lib/time');
 
 // ── Argumentos ──
@@ -138,16 +138,25 @@ const emulate = file => {
   out.scen.appAhora = live(true);
 
   // Flujo real sin plan previo: cada uno entra a su hora y a los 30 minutos (ASSIGN_DELAY_MINS) el job le
-  // asigna el break con lo que hay en ese momento: los logueados y los que todavía no entraron (sin break,
-  // trabajando todo el turno). Cada salida reasigna los pendientes. Es lo que hace la app si nadie carga
+  // asigna el break con lo que hay en ese momento: los logueados y los que todavía no entraron (con un
+  // break estimado, estimateBreaks). Cada salida reasigna los pendientes que no empiezan en menos de LEAD
+  // minutos (REASSIGN_LEAD_MINS de la app). Con VARIANTES='{"nombre":{"estimar":false,"lead":0}}' se
+  // agregan escenarios con otros valores. Es lo que hace la app si nadie carga
   // un plan: decide con las contingencias del día (ausencias, retiros, ingresos de más).
   const DELAY = 30;
-  const live30 = () => {
+  const LEAD = Number(process.env.LEAD ?? 120); // REASSIGN_LEAD_MINS de la app
+  // estimar: a los que todavía no entraron se les estima el break (si no, cuentan trabajando todo el turno).
+  // lead: al reasignar no se mueven los breaks que empiezan en menos de esos minutos.
+  const live30 = ({ estimar = true, lead = LEAD } = {}) => {
     const ses = new Map(), done = new Set(), out30 = {};
     let moved = 0, missed = 0;
     const later = now => people.filter(p => t2m(p.start) > now && !ses.has(p.userId) && !done.has(p.userId))
       .map(p => ({ userId: p.userId, start: p.start, end: p.end, lunchMins: p.lunchMins, breakStart: null }));
-    const others = now => [...ses.values(), ...later(now)];
+    const others = now => {
+      const lat = later(now), pool = [...ses.values(), ...lat];
+      if (estimar) estimateBreaks(lat, pool, () => [reqMap, reqMap]);
+      return pool;
+    };
     const events = [];
     for (const p of present) {
       events.push({ t: p.as, kind: 'in', p }, { t: p.as + DELAY, kind: 'assign', p }, { t: p.ae, kind: 'out', p });
@@ -165,15 +174,17 @@ const emulate = file => {
         continue;
       }
       ses.delete(ev.p.userId); done.add(ev.p.userId); out30[ev.p.userId] = s.breakStart;
+      const pool = others(now); // como la app: una estimación por reasignación
       for (const o of ses.values()) {
-        if (!o.breakStart || t2m(o.breakStart) <= now) continue;
-        const nb = pickBreak(o.userId, o.start, o.end, o.lunchMins, others(now), reqMap, reqMap, now, o.breakStart);
+        if (!o.breakStart || t2m(o.breakStart) < now + lead) continue;
+        const nb = pickBreak(o.userId, o.start, o.end, o.lunchMins, pool, reqMap, reqMap, now, o.breakStart);
         if (nb && nb !== o.breakStart) { o.breakStart = nb; moved++; }
       }
     }
     return { ...evaluate(present.map(p => real(p, out30[p.userId] ?? null))), moved, missed };
   };
   out.scen.app30 = live30();
+  if (process.env.VARIANTES) for (const [k, o] of Object.entries(JSON.parse(process.env.VARIANTES))) out.scen[k] = live30(o);
 
   // Mejor reparto posible (referencia, no es lo que hace la app): horarios permitidos de cada uno
   const slotsOf = p => {
@@ -270,7 +281,7 @@ for (const r of results) {
   md.push(`## ${r.day} (${r.file})`, '', `Nómina ${r.nomina}, presentes ${r.presentes}, ausentes ${r.nomina - r.presentes}.`, '');
   md.push('| Escenario | Intervalos debajo del 100% | Faltante total (personas×intervalo) | Peor % | Breaks movidos | Sin break |', '|---|---|---|---|---|---|');
   for (const [k, v] of Object.entries(r.scen)) {
-    md.push(`| ${LABEL[k]} | ${v.under.length}${v.under.length ? ` (${v.under.join(', ')})` : ''} | ${v.deficit}${v.lb != null && v.lb < v.deficit ? ` (no baja de ${v.lb})` : ''} | ${Math.round(v.minPct)}% | ${v.moved ?? ''} | ${v.missed ?? ''} |`);
+    md.push(`| ${(LABEL[k] || k)} | ${v.under.length}${v.under.length ? ` (${v.under.join(', ')})` : ''} | ${v.deficit}${v.lb != null && v.lb < v.deficit ? ` (no baja de ${v.lb})` : ''} | ${Math.round(v.minPct)}% | ${v.moved ?? ''} | ${v.missed ?? ''} |`);
   }
   md.push('', 'Trabajando por intervalo (entre paréntesis, en break):', '',
     '| Intervalo | Requerido | Presentes | Breaks reales | App antes | App ahora | Mejor posible |', '|---|---|---|---|---|---|---|');
@@ -287,6 +298,6 @@ if (mdFile) { fs.writeFileSync(mdFile, text); console.log(`Informe: ${mdFile}`);
 if (jsonFile) fs.writeFileSync(jsonFile, JSON.stringify(results));
 for (const r of results) {
   console.log(`\n${r.day} (${r.file}): ${r.presentes}/${r.nomina} presentes`);
-  console.table(Object.fromEntries(Object.entries(r.scen).map(([k, v]) => [LABEL[k],
+  console.table(Object.fromEntries(Object.entries(r.scen).map(([k, v]) => [(LABEL[k] || k),
     { debajo: v.under.length, faltante: v.deficit, peorPct: Math.round(v.minPct), movidos: v.moved ?? '', sinBreak: v.missed ?? '' }])));
 }

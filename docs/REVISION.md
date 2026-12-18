@@ -38,7 +38,7 @@ Alcance: `break-scheduler.jsx` (frontend, 2189 líneas, versión de la PC de San
 - Marca por cliente: cada organización sube su logo desde el panel (sin logo se muestra su nombre); ya no hay logos fijos.
 - "Mi contraseña" para supervisores y asesores: cambian su contraseña cuando quieren, sin perder la vista ni la jornada; las sesiones en otros dispositivos se cierran.
 - Borrar un cliente desde el panel (con todos sus datos): solo si está desactivado, nunca el original, y escribiendo su identificador para confirmar.
-- Prueba de punta a punta del aviso de reasignaciones por el socket: llega al supervisor del cliente, no al asesor ni a otros clientes (escenario determinístico; se saltea entre las 20:00 y la 01:00, cuando el turno de prueba cruzaría la medianoche).
+- Prueba de punta a punta del aviso de reasignaciones por el socket: llega al supervisor del cliente, no al asesor ni a otros clientes (escenario determinístico; se saltea después de las 18:00, cuando el turno de prueba cruzaría la medianoche).
 - Reasignación en turnos nocturnos: "¿el break ya empezó?" se mide sobre la línea de tiempo del turno (antes, a las 23:00 un break a la 01:30 parecía pasado y no se reasignaba; y después de medianoche se podía reasignar uno ya tomado).
 - README al día: plataforma para varios clientes, panel, pruebas y seguridad.
 - Turnos que cruzan días: el algoritmo mide todo en una línea de tiempo continua; cuenta las sesiones de ayer, hoy y mañana (el nocturno de ayer cubre la madrugada de hoy; uno de hoy 22–06 ya no parece presente a las 05:00 de hoy) y después de medianoche usa el requerido del día siguiente.
@@ -57,6 +57,13 @@ Alcance: `break-scheduler.jsx` (frontend, 2189 líneas, versión de la PC de San
   - **Avisos:** el job lo recalcula cada minuto y lo manda por el socket. Lo que queda fuera de rango genera un aviso guardado, que llega como toast y queda en Alertas. Se avisa la primera vez, cuando cambia de déficit a exceso (o al revés) o cuando empeora.
   - **Ruta:** `GET /api/coverage/upcoming`, solo para supervisores.
   - **Corrección:** las desconexiones sugeridas redondeaban el 110% hacia arriba (con requerido 55 permitían 61, que es 110,9% y penaliza). Ahora se redondea hacia abajo.
+- Estimación del break de los que todavía no entraron (pruebas de la semana del 11 al 17/12 con la banda del cliente):
+  - **Antes:** al asignar y reasignar en vivo se contaba trabajando todo el turno a los que todavía no entraron, y los breaks de los que ya estaban se amontonaban donde después faltaba gente.
+  - **Ahora:** se les estima un break (`estimateBreaks`). Se usa al asignar, al reasignar y en el panel "Próximas 2 horas".
+  - **Límite a los movimientos:** al reasignar no se mueve un break que empieza en menos de 2 horas (`REASSIGN_LEAD_MINS`).
+  - **Resultado de la semana** (break a los 30 min de entrar, contra el plan manual): faltante 56 contra 58, intervalos encima del 110% 217 contra 220, y 48 breaks movidos.
+  - **Prueba de punta a punta:** el escenario del socket ahora empieza en la próxima media hora.
+  - Detalle en `docs/PRUEBAS-ALGORITMO.md`.
 - CI con GitHub Actions: pruebas de backend y frontend, prueba de punta a punta e imágenes Docker en cada push.
 
 ## Pendiente (hoja de ruta)

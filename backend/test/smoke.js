@@ -295,15 +295,15 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
     r = await call('GET', '/api/users', sup); ok(r.status === 200 && r.data.length > 0, 'el resto de los clientes sigue intacto');
 
     // Aviso de reasignación por el socket, en un cliente aparte. Escenario determinístico: requerido 1 en
-    // todo el día; A y B con el mismo turno (empieza 1 h antes de ahora, dura 5 h, almuerzo 25 min) y C
-    // que entra 2:30 h después del inicio (turno de 3 h). A recibe el primer horario (S+90) y B el
+    // todo el día; A y B con el mismo turno (empieza en la próxima media hora, dura 5 h, almuerzo 25 min)
+    // y C que entra 2:30 h después del inicio (turno de 3 h). A recibe el primer horario (S+90) y B el
     // siguiente (S+120) para no dejar el intervalo en 0. Al cerrar A, a las S+120 B dejaría a nadie
-    // trabajando; desde S+150 está C: B pasa a S+150. Eso tiene que avisarse solo a los supervisores de
-    // ese cliente.
+    // trabajando; desde S+150 está C: B pasa a S+150 (su break empieza en más de 2 h: REASSIGN_LEAD_MINS).
+    // Eso tiene que avisarse solo a los supervisores de ese cliente.
     const nowM = nowAR().getHours() * 60 + nowAR().getMinutes();
-    const S = Math.floor(nowM / 30) * 30 - 60;
-    if (S < 0 || S + 330 >= 1440) {
-      console.log('  (fuera de 01:00–20:00: se saltea el aviso por socket, el turno de prueba cruzaría la medianoche)');
+    const S = Math.floor(nowM / 30) * 30 + 30;
+    if (S + 330 >= 1440) {
+      console.log('  (después de las 18:00: se saltea el aviso por socket, el turno de prueba cruzaría la medianoche)');
     } else {
       console.log('Aviso de reasignación por el socket');
       const H = `sockets.${D}`;

@@ -134,4 +134,16 @@ const planBreaks = (items, others, reqOf, maxPasses = MAX_PLAN_PASSES) => {
   return items;
 };
 
-module.exports = { INTERVALS, pickBreak, planBreaks, activeAt, onBreakAt, coveredIdxs };
+// Estima el break de los que todavía no entraron, en orden de entrada y en una sola pasada: sin esto,
+// los intervalos siguientes se ven con todos trabajando el turno completo y los breaks de los que ya
+// están se amontonan ahí. Un break ya planificado se conserva salvo que haya uno estrictamente mejor
+// (keep). reqOf(item) → [reqMap, reqMapNext]. Muta breakStart.
+const estimateBreaks = (items, others, reqOf) => {
+  for (const it of items) {
+    if (!it.lunchMins) continue;
+    it.breakStart = pickBreak(it.userId, it.start, it.end, it.lunchMins, others, ...reqOf(it), null, it.breakStart);
+  }
+  return items;
+};
+
+module.exports = { INTERVALS, pickBreak, planBreaks, estimateBreaks, activeAt, onBreakAt, coveredIdxs };

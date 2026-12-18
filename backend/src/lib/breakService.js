@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { pickBreak, planBreaks } = require('./breakAlgo');
+const { pickBreak, planBreaks, estimateBreaks } = require('./breakAlgo');
 const { t2m, m2t, dayNameOf, nowMins, todayISO, lunchFor, addDays } = require('./time');
 
 // Bloqueo de PostgreSQL hasta el fin de la transacción, por clave de texto
@@ -80,7 +80,7 @@ const assignForSession = async (client, tenantId, sessionId, { force = false, re
     const { rows: [b] } = await client.query('SELECT * FROM breaks WHERE session_id=$1', [sessionId]);
     return { row: b, created: false };
   }
-  const all = [...active, ...await expectedOf(client, tenantId, sess.day_date)];
+  const all = [...active, ...await withEstimates(client, tenantId, active, await expectedOf(client, tenantId, sess.day_date))];
   const [reqMap, reqNext] = await requiredMapsFor(client, tenantId, me);
   const bs = pickBreak(me.userId, me.start, me.end, me.lunchMins, relativeTo(all, me), reqMap, reqNext, nowOn(me.dayDate));
   if (!bs) {
@@ -98,28 +98,35 @@ const assignForSession = async (client, tenantId, sessionId, { force = false, re
 // un break anterior a la hora de entrada es del día siguiente (turno que cruza la medianoche), y
 // "ahora" suma 24 h por cada día que pasó desde dateISO. Así, en un turno de 22:00 a 06:00, a las 23:00
 // un break a la 01:30 todavía no empezó, y a las 02:00 del día siguiente uno a las 00:30 ya pasó.
-const breakAlreadyStarted = ({ start, breakStart }, dateISO, today, nm) => {
+// lead: además lo da por empezado si arranca en menos de esos minutos.
+const breakAlreadyStarted = ({ start, breakStart }, dateISO, today, nm, lead = 0) => {
   const days = Math.round((Date.parse(today) - Date.parse(dateISO)) / 86400000);
   let bsm = t2m(breakStart);
   if (bsm < t2m(start)) bsm += 1440;
-  return bsm <= nm + days * 1440;
+  const now = nm + days * 1440;
+  return bsm <= now || bsm < now + lead;
 };
+
+// Al reasignar no se mueve un break que empieza en menos de estos minutos: el asesor ya cuenta con ese
+// horario. Con la estimación de los que no entraron, en la semana del 11 al 17/12/2026 mover los breaks
+// hasta el último minuto no mejoró nada y fueron 161 movimientos; con 2 horas quedó igual o mejor y
+// fueron 48 (docs/PRUEBAS-ALGORITMO.md).
+const REASSIGN_LEAD_MINS = 120;
 
 // Reasigna los breaks que todavía no empezaron (se llama al terminar una sesión). Revisa las sesiones
 // de la fecha y de los días vecinos: si se va un nocturno de ayer, puede cambiar la madrugada de hoy.
-// Cuenta también a los que todavía no entraron (expectedOf): sin ellos, los intervalos siguientes
-// parecen vacíos y todos los breaks se corrían al primer horario libre. Un break solo se mueve si el
-// horario nuevo es estrictamente mejor que el que tiene.
-const reassignPending = async (client, tenantId, dateISO = todayISO()) => {
+// Cuenta también a los que todavía no entraron (expectedOf, con su break estimado): sin ellos, los
+// intervalos siguientes parecen vacíos y todos los breaks se corrían al primer horario libre. Un break
+// solo se mueve si el horario nuevo es estrictamente mejor que el que tiene, y nunca si empieza en
+// menos de REASSIGN_LEAD_MINS.
+const reassignPending = async (client, tenantId, dateISO = todayISO(), today = todayISO(), nm = nowMins()) => {
   await lock(client, tenantId);
   const active = await activeSessionsOf(client, tenantId, dateISO);
-  const today = todayISO();
-  const nm = nowMins();
-  const all = [...active, ...await expectedOf(client, tenantId, dateISO, today, nm)];
+  const all = [...active, ...await withEstimates(client, tenantId, active, await expectedOf(client, tenantId, dateISO, today, nm))];
   const changed = [];
   for (const s of active) {
     if (!s.breakStart) continue;                       // sin break: lo asigna el job
-    if (breakAlreadyStarted(s, s.dayDate, today, nm)) continue; // ya empezó o pasó
+    if (breakAlreadyStarted(s, s.dayDate, today, nm, REASSIGN_LEAD_MINS)) continue; // ya empezó o está por empezar
     const [reqMap, reqNext] = await requiredMapsFor(client, tenantId, s);
     const nb = pickBreak(s.userId, s.start, s.end, s.lunchMins, relativeTo(all, s), reqMap, reqNext,
       nowOn(s.dayDate, today, nm), s.breakStart);
@@ -179,6 +186,28 @@ const expectedOf = async (client, tenantId, dateISO, today = todayISO(), nm = no
     }
   }
   return out;
+};
+
+// Les estima el break a los que todavía no entraron (expectedOf), en orden de entrada, viendo a los que
+// ya están (active) y a los demás que faltan entrar. Sin la estimación cuentan trabajando todo el turno
+// y los breaks de los que ya están se amontonan en los intervalos que después quedan cortos. Un break
+// planificado (plan del día) se conserva salvo que haya uno estrictamente mejor. Muta y devuelve expected.
+const withEstimates = async (client, tenantId, active, expected) => {
+  const all = [...active, ...expected];
+  const reqs = new Map();
+  const reqOf = async s => {
+    const k = `${s.campaignId || '-'}|${s.dayDate}`;
+    if (!reqs.has(k)) reqs.set(k, await requiredMapsFor(client, tenantId, s));
+    return reqs.get(k);
+  };
+  for (const s of expected) await reqOf(s);
+  for (const day of [...new Set(expected.map(s => s.dayDate))].sort()) {
+    const view = relativeTo(all, { dayDate: day }); // misma posición que en all
+    const idx = all.map((s, i) => i).filter(i => all[i].expected && all[i].dayDate === day);
+    estimateBreaks(idx.map(i => view[i]), view, s => reqs.get(`${s.campaignId || '-'}|${s.dayDate}`));
+    for (const i of idx) all[i].breakStart = view[i].breakStart;
+  }
+  return expected;
 };
 
 // Planifica los breaks de una fecha para todos los asesores con jornada ese día
@@ -271,7 +300,7 @@ const missedAlert = async (client, tenantId, out) => {
 const emitReassigned = (io, tenantId, alert) => alert && io?.to(supervisorsRoom(tenantId)).emit('breaks:reassigned', alert);
 
 module.exports = {
-  assignForSession, reassignPending, planDay, activeSessionsOf, expectedOf, requiredMap,
+  assignForSession, reassignPending, planDay, activeSessionsOf, expectedOf, withEstimates, REASSIGN_LEAD_MINS, requiredMap,
   breakEvent, emitAssigned, lock, advisoryLock,
   supervisorsRoom, reassignmentAlert, emitReassigned, breakAlreadyStarted, relativeTo, missedAlert, nowOn, saveAlert,
 };

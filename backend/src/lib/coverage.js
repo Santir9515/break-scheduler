@@ -5,7 +5,7 @@
 const crypto = require('crypto');
 const { activeAt } = require('./breakAlgo');
 const { m2t, todayISO, nowMins, dayNameOf, addDays } = require('./time');
-const { activeSessionsOf, expectedOf, relativeTo, requiredMap, saveAlert } = require('./breakService');
+const { activeSessionsOf, expectedOf, withEstimates, relativeTo, requiredMap, saveAlert } = require('./breakService');
 
 const HORIZON_MINS = 120; // el intervalo actual y los que empiezan en las 2 horas siguientes
 
@@ -27,12 +27,12 @@ const cuposFor = (required, projected) => {
 };
 
 // Proyección de los intervalos de las próximas HORIZON_MINS, por campaña: cuenta a los logueados (con su
-// break) y a los que todavía no entraron (con su break planificado, si tienen). El que pasó su hora de
+// break) y a los que todavía no entraron (con su break planificado o estimado). El que pasó su hora de
 // entrada sin loguearse ya no cuenta (expectedOf), así que en horario de ingresos se va actualizando.
 // El intervalo en curso se mide en este minuto; los siguientes, al empezar.
 const upcomingCoverage = async (client, tenantId, today = todayISO(), nm = nowMins()) => {
   const active = await activeSessionsOf(client, tenantId, today);
-  const expected = await expectedOf(client, tenantId, today, today, nm);
+  const expected = await withEstimates(client, tenantId, active, await expectedOf(client, tenantId, today, today, nm));
   const all = relativeTo([...active, ...expected], { dayDate: today });
   const campaigns = [...new Set(all.map(s => s.campaignId || null))];
   if (!campaigns.length) return [];

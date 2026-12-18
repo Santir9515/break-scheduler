@@ -1,7 +1,7 @@
 // Pruebas del servicio de breaks con la base simulada: sesiones de días vecinos
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { activeSessionsOf, relativeTo, assignForSession, planDay, expectedOf, reassignPending } = require('../../src/lib/breakService');
+const { activeSessionsOf, relativeTo, assignForSession, planDay, expectedOf, reassignPending, withEstimates } = require('../../src/lib/breakService');
 const { todayISO, addDays, dayNameOf } = require('../../src/lib/time');
 
 // Fechas relativas a hoy: las sesiones "de mañana" todavía no empezaron, así la hora real no influye
@@ -131,9 +131,31 @@ test('assignForSession: cuenta a los que todavía no entraron, con su break plan
   const day = dayNameOf(D(1));
   let c = fakeClient(sessions, { schedules: { [day]: [['c', '08:00', '14:00']] } });
   assert.equal((await assignForSession(c, 't1', 'me')).row.break_start, '08:00:00');
-  // si "c" tiene planificado su break a las 08:00, a esa hora no suma: 08:30
-  c = fakeClient(sessions, { schedules: { [day]: [['c', '08:00', '14:00']] }, planned: { [D(1)]: [['c', '08:00', '08:00']] } });
-  assert.equal((await assignForSession(c, 't1', 'me')).row.break_start, '08:30:00');
+});
+
+test('withEstimates: estima el break de los que no entraron y conserva el planificado si no hay uno mejor', async () => {
+  // requerido 1. "a" (06–12) sale a break a las 10:00. "c" (08–14, almuerzo 30) todavía no entró: puede
+  // salir de 09:30 a 11:00; a las 10:00 y 10:30 solo quedaría "me" (margen 0); a las 09:30 y 11:00, margen 1.
+  const day = dayNameOf(D(1));
+  const sessions = [row('a', 'a', D(1), '06:00', '12:00', '10:00'), row('me', 'me', D(1), '06:00', '12:00')];
+  const run = async planned => {
+    const c = fakeClient(sessions, { schedules: { [day]: [['c', '08:00', '14:00']] }, planned });
+    const active = await activeSessionsOf(c, 't1', D(1));
+    const exp = await withEstimates(c, 't1', active, await expectedOf(c, 't1', D(1)));
+    return exp.map(x => x.breakStart);
+  };
+  assert.deepEqual(await run({}), ['09:30']);                               // sin plan: el primero con margen
+  assert.deepEqual(await run({ [D(1)]: [['c', '08:00', '11:00']] }), ['11:00']); // empate: queda el planificado
+  assert.deepEqual(await run({ [D(1)]: [['c', '08:00', '10:00']] }), ['09:30']); // peor: se corrige
+});
+
+test('assignForSession: no elige el horario en el que va a salir a break uno que todavía no entró', async () => {
+  // requerido 1. "b" (06–12) sale a las 07:30. "c" (07:30–10:30, almuerzo 15) todavía no entró: su
+  // turno es corto y su break queda a las 09:00. Contándolo trabajando todo el turno, "me" iría a las
+  // 08:30 (09:00 parece cubierto); con su break estimado, 08:30 y 09:00 dejan a uno solo: 09:30.
+  const c = fakeClient([row('b', 'b', D(1), '06:00', '12:00', '07:30'), row('me', 'me', D(1), '06:00', '12:00')],
+    { schedules: { [dayNameOf(D(1))]: [['c', '07:30', '10:30']] } });
+  assert.equal((await assignForSession(c, 't1', 'me')).row.break_start, '09:30:00');
 });
 
 test('reassignPending: al irse el nocturno no amontona los breaks al principio de la mañana', async () => {
@@ -153,6 +175,16 @@ test('reassignPending: mueve el break si el horario nuevo es mejor', async () =>
   });
   const changed = await reassignPending(c, 't1', D(1));
   assert.deepEqual(changed.map(x => [x.userId, x.breakStart]), [['a', '08:00']]);
+});
+
+test('reassignPending: no mueve un break que empieza en menos de 2 horas', async () => {
+  // "a" (06–14) tiene 09:30 y a esa hora no queda nadie (requerido 1); "c" llega a las 10:00 el miércoles 9/12
+  const c = () => fakeClient([row('a', 'a', '2026-12-09', '06:00', '14:00', '09:30')], {
+    schedules: { 'miércoles': [['c', '10:00', '16:00']] },
+  });
+  assert.deepEqual(await reassignPending(c(), 't1', '2026-12-09', '2026-12-09', 7 * 60 + 40), []); // 07:40
+  const changed = await reassignPending(c(), 't1', '2026-12-09', '2026-12-09', 7 * 60 + 20);      // 07:20
+  assert.deepEqual(changed.map(x => [x.userId, x.breakStart]), [['a', '10:00']]);
 });
 
 // Cliente simulado para planDay: jornadas por día de la semana y breaks ya planificados por fecha
