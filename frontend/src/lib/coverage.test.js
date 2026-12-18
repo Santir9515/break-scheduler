@@ -34,7 +34,9 @@ describe("cobertura por intervalo", () => {
       {interval:"10:30",required:0,active:3,compliance:null},
     ];
     expect(deficitIntervals(rows).map(r=>r.interval)).toEqual(["09:00"]);
-    expect(excessIntervals(rows)).toEqual([{...rows[2],maxAllowed:11,safeDisc:2}]); // nunca baja de ceil(10×1.1)
+    expect(excessIntervals(rows)).toEqual([{...rows[2],maxAllowed:11,safeDisc:2,maxDisc:3}]); // 110% de 10 = 11; 100% = 10
+    // 110% de 55 = 60,5: con 61 sigue penalizando (antes se redondeaba para arriba y no lo marcaba)
+    expect(excessIntervals([{interval:"11:00",required:55,active:61,compliance:111}])[0]).toMatchObject({safeDisc:1,maxDisc:6});
     expect(averageCompliance(rows,false,0)).toBe(103.3);
     expect(averageCompliance(rows,true,9*60+30)).toBe(90); // hoy a las 09:30: solo 09:00 y 09:30
   });

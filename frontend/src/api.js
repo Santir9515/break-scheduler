@@ -135,6 +135,10 @@ export const plannedAPI = {
   adjust: async (id, breakStart, lunchMins) => (await api.put(`/api/planned/${id}`, { breakStart, lunchMins })).data,
 };
 
+export const coverageAPI = {
+  upcoming: async () => (await api.get('/api/coverage/upcoming')).data,
+};
+
 export const alertsAPI = {
   list: async () => (await api.get('/api/alerts')).data,
   markSeen: async () => (await api.post('/api/alerts/seen')).data,

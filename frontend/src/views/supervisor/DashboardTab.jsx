@@ -2,12 +2,13 @@ import { card, metric, btn } from "../../theme";
 import { WEEK_DAYS, todayES, capitalize } from "../../lib/time";
 import ComplianceChart from "./ComplianceChart";
 import CoverageTables from "./CoverageTables";
+import UpcomingCoverage from "./UpcomingCoverage";
 
 const scheduledOn = (weekly,day) => Object.values(weekly).filter(w=>w[day]&&w[day]!=="OFF").length;
 const offOn = (weekly,day) => Object.values(weekly).filter(w=>w[day]==="OFF").length;
 const levelText = {danger:"text-danger",warning:"text-warning",success:"text-success"};
 
-export default function DashboardTab({weekly,selectedDay,onSelectDay,coverage,activeCount}) {
+export default function DashboardTab({weekly,selectedDay,onSelectDay,coverage,activeCount,upcoming=[]}) {
   const {isViewingToday,below100,above110,avgComp,chartData,suggestions}=coverage;
   const hasWeekly=Object.keys(weekly).length>0;
 
@@ -57,6 +58,8 @@ export default function DashboardTab({weekly,selectedDay,onSelectDay,coverage,ac
         ))}
       </div>
 
+      {isViewingToday&&<UpcomingCoverage campaigns={upcoming}/>}
+
       <div className={`${card} mb-6`}>
         <div className="text-[14px] font-semibold mb-4 text-ink">Curva de cumplimiento — {selectedDay}</div>
         {chartData.length===0
@@ -64,8 +67,9 @@ export default function DashboardTab({weekly,selectedDay,onSelectDay,coverage,ac
           :<ComplianceChart data={chartData} isViewingToday={isViewingToday} showPlanned={isViewingToday&&hasWeekly}/>}
       </div>
 
-      <CoverageTables below100={below100} above110={above110} isViewingToday={isViewingToday}
-        suggestions={!isViewingToday?suggestions:null} selectedDay={selectedDay}/>
+      {/* Hoy los cupos van en "Próximas 2 horas" (proyectados); las tablas son para planificar otros días */}
+      {!isViewingToday&&<CoverageTables below100={below100} above110={above110} isViewingToday={false}
+        suggestions={suggestions} selectedDay={selectedDay}/>}
     </div>
   );
 }

@@ -2,7 +2,8 @@
 const { query, withTx } = require('../db');
 const config = require('../config');
 const { todayISO, addDays, nowMins, t2m } = require('../lib/time');
-const { assignForSession, reassignPending, breakEvent, emitAssigned, reassignmentAlert, emitReassigned, missedAlert } = require('../lib/breakService');
+const { assignForSession, reassignPending, breakEvent, emitAssigned, reassignmentAlert, emitReassigned, missedAlert, supervisorsRoom } = require('../lib/breakService');
+const { upcomingCoverage, coverageAlerts } = require('../lib/coverage');
 
 let running = false;
 
@@ -63,6 +64,21 @@ async function assignPending(io) {
   if (rows.length) console.log(`[job] ${rows.length} break(s) revisados/asignados`);
 }
 
+// Cobertura de las próximas 2 horas: se recalcula en cada vuelta (en horario de ingresos cambia si alguien
+// no entra), se manda a los supervisores y se avisa lo que queda debajo del 100% o encima del 110%
+async function coverageTick(io) {
+  const { rows } = await query('SELECT id FROM tenants WHERE active = true');
+  for (const { id } of rows) {
+    try {
+      const upcoming = await upcomingCoverage({ query }, id);
+      if (!upcoming.length) continue;
+      const alerts = await withTx(c => coverageAlerts(c, id, upcoming));
+      io?.to(supervisorsRoom(id)).emit('coverage:upcoming', upcoming);
+      alerts.forEach(a => emitReassigned(io, id, a));
+    } catch (e) { console.error('[job] error de cobertura', id, e.message); }
+  }
+}
+
 // Los avisos al supervisor se guardan 30 días
 const ALERT_DAYS = 30;
 const purgeAlerts = () => query(`DELETE FROM alerts WHERE created_at < NOW() - ($1 || ' days')::interval`, [String(ALERT_DAYS)]);
@@ -71,7 +87,7 @@ const start = io => {
   const tick = async () => {
     if (running) return;
     running = true;
-    try { await closeStale(io); await assignPending(io); await purgeAlerts(); }
+    try { await closeStale(io); await assignPending(io); await coverageTick(io); await purgeAlerts(); }
     catch (e) { console.error('[job] error:', e); }
     finally { running = false; }
   };

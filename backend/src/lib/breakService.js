@@ -273,5 +273,5 @@ const emitReassigned = (io, tenantId, alert) => alert && io?.to(supervisorsRoom(
 module.exports = {
   assignForSession, reassignPending, planDay, activeSessionsOf, expectedOf, requiredMap,
   breakEvent, emitAssigned, lock, advisoryLock,
-  supervisorsRoom, reassignmentAlert, emitReassigned, breakAlreadyStarted, relativeTo, missedAlert, nowOn,
+  supervisorsRoom, reassignmentAlert, emitReassigned, breakAlreadyStarted, relativeTo, missedAlert, nowOn, saveAlert,
 };

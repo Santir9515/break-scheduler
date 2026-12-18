@@ -5,7 +5,7 @@
 // óptimo). No usa la base de datos: llama directo a pickBreak.
 //
 // Uso (desde backend/):
-//   node scripts/emular-jornada.js [--requerido ../Requerido.xlsx] [--md informe.md] logueos1.xlsx [logueos2.xlsx ...]
+//   node scripts/emular-jornada.js [--requerido ../Requerido.xlsx] [--md informe.md] [--json datos.json] logueos1.xlsx [...]
 //
 // Formato de cada archivo de logueos (primera hoja, una fila por jornada, encabezado en la fila 1):
 //   A ID · B Apellido · C Nombre · D jornada "HH:MM - HH:MM" (el encabezado es el día: "miércoles") ·
@@ -23,6 +23,7 @@ const args = process.argv.slice(2);
 const opt = (name, def) => { const i = args.indexOf(name); if (i < 0) return def; const v = args[i + 1]; args.splice(i, 2); return v; };
 const reqFile = opt('--requerido', path.join(__dirname, '../../Requerido.xlsx'));
 const mdFile = opt('--md', null);
+const jsonFile = opt('--json', null); // resultados completos por intervalo, para otros análisis
 if (!args.length) { console.error('Falta al menos un archivo de logueos'); process.exit(1); }
 
 const T = Array.from({ length: 48 }, (_, i) => i * 30);
@@ -69,7 +70,12 @@ const emulate = file => {
       return { t: m2t(t), req: req[i], present: pres.length, working: pres.length - onBreak, onBreak };
     });
     const bad = iv.filter(r => r.req && r.working < r.req);
+    const withReq = iv.filter(r => r.req);
     return { iv, under: bad.map(r => r.t), deficit: bad.reduce((a, r) => a + r.req - r.working, 0),
+      // banda sin penalidad del cliente: 90% a 110% del requerido
+      bajo90: withReq.filter(r => r.working < 0.9 * r.req).map(r => r.t),
+      sobre110: withReq.filter(r => r.working > 1.1 * r.req).map(r => r.t),
+      intervalos: withReq.length,
       minPct: Math.min(...iv.filter(r => r.req).map(r => r.working / r.req * 100)) };
   };
   const real = (p, breakStart) => ({ ...p, from: p.as, to: p.ae, breakStart });
@@ -130,6 +136,44 @@ const emulate = file => {
   };
   out.scen.appAntes = live(false);
   out.scen.appAhora = live(true);
+
+  // Flujo real sin plan previo: cada uno entra a su hora y a los 30 minutos (ASSIGN_DELAY_MINS) el job le
+  // asigna el break con lo que hay en ese momento: los logueados y los que todavía no entraron (sin break,
+  // trabajando todo el turno). Cada salida reasigna los pendientes. Es lo que hace la app si nadie carga
+  // un plan: decide con las contingencias del día (ausencias, retiros, ingresos de más).
+  const DELAY = 30;
+  const live30 = () => {
+    const ses = new Map(), done = new Set(), out30 = {};
+    let moved = 0, missed = 0;
+    const later = now => people.filter(p => t2m(p.start) > now && !ses.has(p.userId) && !done.has(p.userId))
+      .map(p => ({ userId: p.userId, start: p.start, end: p.end, lunchMins: p.lunchMins, breakStart: null }));
+    const others = now => [...ses.values(), ...later(now)];
+    const events = [];
+    for (const p of present) {
+      events.push({ t: p.as, kind: 'in', p }, { t: p.as + DELAY, kind: 'assign', p }, { t: p.ae, kind: 'out', p });
+    }
+    const order = { out: 0, in: 1, assign: 2 };
+    events.sort((a, b) => a.t - b.t || order[a.kind] - order[b.kind]);
+    for (const ev of events) {
+      const now = ev.t;
+      if (ev.kind === 'in') { ses.set(ev.p.userId, asSession(ev.p, null)); continue; }
+      const s = ses.get(ev.p.userId);
+      if (ev.kind === 'assign') {
+        if (!s || s.breakStart || !s.lunchMins) continue;
+        s.breakStart = pickBreak(s.userId, s.start, s.end, s.lunchMins, others(now), reqMap, reqMap, now);
+        if (!s.breakStart) missed++;
+        continue;
+      }
+      ses.delete(ev.p.userId); done.add(ev.p.userId); out30[ev.p.userId] = s.breakStart;
+      for (const o of ses.values()) {
+        if (!o.breakStart || t2m(o.breakStart) <= now) continue;
+        const nb = pickBreak(o.userId, o.start, o.end, o.lunchMins, others(now), reqMap, reqMap, now, o.breakStart);
+        if (nb && nb !== o.breakStart) { o.breakStart = nb; moved++; }
+      }
+    }
+    return { ...evaluate(present.map(p => real(p, out30[p.userId] ?? null))), moved, missed };
+  };
+  out.scen.app30 = live30();
 
   // Mejor reparto posible (referencia, no es lo que hace la app): horarios permitidos de cada uno
   const slotsOf = p => {
@@ -207,7 +251,8 @@ const emulate = file => {
 
 // ── Informe ──
 const LABEL = {
-  sinBreaks: 'Sin breaks (techo: la gente que vino)', reales: 'Breaks que se tomaron', plan: 'Plan de la noche anterior',
+  sinBreaks: 'Sin breaks (techo: la gente que vino)', reales: 'Plan manual (columna Break)', plan: 'Plan de la noche anterior',
+  app30: 'App: break a los 30 min de entrar',
   appAntes: 'App en vivo, como era antes', appAhora: 'App en vivo, como es ahora', optimo: 'Mejor reparto posible',
 };
 const results = args.map(emulate);
@@ -239,6 +284,7 @@ for (const r of results) {
 }
 const text = md.join('\n');
 if (mdFile) { fs.writeFileSync(mdFile, text); console.log(`Informe: ${mdFile}`); }
+if (jsonFile) fs.writeFileSync(jsonFile, JSON.stringify(results));
 for (const r of results) {
   console.log(`\n${r.day} (${r.file}): ${r.presentes}/${r.nomina} presentes`);
   console.table(Object.fromEntries(Object.entries(r.scen).map(([k, v]) => [LABEL[k],

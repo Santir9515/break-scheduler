@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SupervisorView from "./SupervisorView";
-import { sessionsAPI, usersAPI, schedulesAPI, breaksAPI, plannedAPI, alertsAPI, fakeSocket } from "../../api";
+import { sessionsAPI, usersAPI, schedulesAPI, breaksAPI, plannedAPI, alertsAPI, coverageAPI, fakeSocket } from "../../api";
 import { advisor, apiSession, weekOf, requiredDay, xlsxFile } from "../../test/helpers";
 import { todayES, WEEK_DAYS } from "../../lib/time";
 
@@ -35,9 +35,37 @@ beforeEach(() => {
   plannedAPI.list.mockResolvedValue({breaks:[]});
   alertsAPI.list.mockResolvedValue({alerts:[],seenAt:"2026-12-01T00:00:00.000Z"});
   alertsAPI.markSeen.mockResolvedValue({seenAt:new Date().toISOString()});
+  coverageAPI.upcoming.mockResolvedValue({campaigns:[]});
 });
 
 describe("Vista supervisor", () => {
+  it("muestra las próximas 2 horas con los cupos y se actualiza por el socket", async () => {
+    const iv = (interval,required,projected,cupos,current=false) => ({date:"2026-12-18",interval,required,projected,pct:Math.round(projected/required*1000)/10,current,cupos});
+    coverageAPI.upcoming.mockResolvedValue({campaigns:[{campaignId:null,intervals:[
+      iv("10:00",10,10,null,true),
+      iv("10:30",10,8,{kind:"deficit",add:2,addToBand:1}),
+      iv("11:00",10,14,{kind:"exceso",removeToBand:3,removeMax:4}),
+    ]}]});
+    await renderView();
+    expect(await screen.findByText("Próximas 2 horas")).toBeInTheDocument();
+    expect(screen.getByText("Faltan 2 asesores para el 100% · con 1 dejás de penalizar (90%)")).toBeInTheDocument();
+    expect(screen.getByText("−3 a −4")).toBeInTheDocument();
+    expect(screen.getByText("En objetivo")).toBeInTheDocument();
+    // en horario de ingresos alguien no entró: el servidor manda la proyección nueva
+    fakeSocket.emit("coverage:upcoming",[{campaignId:null,intervals:[iv("10:30",10,7,{kind:"deficit",add:3,addToBand:2})]}]);
+    expect(await screen.findByText("Faltan 3 asesores para el 100% · con 2 dejás de penalizar (90%)")).toBeInTheDocument();
+  });
+
+  it("un aviso de cobertura salta como toast y queda en Alertas", async () => {
+    const {user}=await renderView();
+    fakeSocket.emit("breaks:reassigned",{id:"c1",type:"coverage",timestamp:new Date().toISOString(),date:"2026-12-18",
+      interval:"11:00",required:55,projected:61,pct:110.9,cupos:{kind:"exceso",removeToBand:1,removeMax:6}});
+    expect(await screen.findByText(/11:00 \(110.9%\): Podés pasar a auxiliar entre 1 y 6 asesores/)).toBeInTheDocument();
+    await user.click(alertsTab());
+    expect(screen.getByText("📈 Exceso de asesores")).toBeInTheDocument();
+    expect(screen.getByText(/61 proyectados para 55 requeridos/)).toBeInTheDocument();
+  });
+
   it("carga los datos y los muestra en encabezado, pestañas y dashboard", async () => {
     await renderView();
     expect(screen.getByText(/Admin Demo/)).toBeInTheDocument();
@@ -53,10 +81,12 @@ describe("Vista supervisor", () => {
     await user.click(screen.getByRole("button",{name:new RegExp(`^${otherDay}`,"i")}));
     expect(screen.getByText("Vista de planificación")).toBeInTheDocument();
     expect(within(screen.getByText("Programados").parentElement).getByText("3")).toBeInTheDocument();
-    // 3 programados para 2 requeridos = 150%, pero no se sugiere desconectar: el tope es ceil(2×1.1) = 3
+    // 3 programados para 2 requeridos = 150%: penaliza por exceso. El tope del 110% es 2 (2,2 redondeado
+    // para abajo): se sugiere desconectar 1 (antes se redondeaba para arriba y no se marcaba)
     expect(within(screen.getByText("Cumplimiento promedio").parentElement).getByText("150%")).toBeInTheDocument();
-    expect(within(screen.getByText("Sobre 110%").parentElement).getByText("0")).toBeInTheDocument();
-    expect(screen.getByText("Sin exceso detectado ✓")).toBeInTheDocument();
+    expect(within(screen.getByText("Sobre 110%").parentElement).queryByText("0")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sin exceso detectado ✓")).not.toBeInTheDocument();
+    expect(screen.getAllByText("-1").length).toBeGreaterThan(0);
   });
 
   it("pide confirmación antes de finalizar una sesión", async () => {

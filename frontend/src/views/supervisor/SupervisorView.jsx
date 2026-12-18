@@ -3,6 +3,7 @@ import { sessionsAPI, breaksAPI } from "../../api";
 import { badge, headerBtn } from "../../theme";
 import { todayES, fmtClock } from "../../lib/time";
 import { unseenCount } from "../../lib/alerts";
+import { cuposText } from "../../lib/cupos";
 import { useToast } from "../../hooks/useToast";
 import Toast from "../../components/Toast";
 import Brand from "../../components/Brand";
@@ -28,10 +29,11 @@ export default function SupervisorView({auth,onLogout,onChangePassword}) {
   // Reasignaciones que no hizo este supervisor (cierre del asesor, de otro supervisor o automático por vencimiento)
   const onReassigned=useCallback(a=>{
     if (a.type==="missed") return showToast(`${a.name}: ya pasó su horario de almuerzo, no se asignó break. Mirá Alertas.`,"warning");
+    if (a.type==="coverage") return showToast(`${a.interval} (${a.pct}%): ${cuposText(a.cupos)}.`,a.cupos.kind==="deficit"?"error":"warning");
     const quien=a.reason==="auto"?`Sesión vencida de ${a.leaving}`:a.leaving;
     showToast(`${quien}: ${a.changed.length} break(s) reasignados. Mirá Alertas.`,"warning");
   },[showToast]);
-  const {sessions,users,required,weekly,alerts,alertsSeenAt,addAlerts,markAlertsSeen,syncData}=useSupervisorData(onReassigned);
+  const {sessions,users,required,weekly,alerts,alertsSeenAt,upcoming,addAlerts,markAlertsSeen,syncData}=useSupervisorData(onReassigned);
   // Avisos que este supervisor todavía no vio (incluidos los de cuando no tenía la pantalla abierta)
   const unseen=alertsSeenAt===undefined?0:unseenCount(alerts,alertsSeenAt);
   // Con Alertas abierta, lo que hay (y lo que llega) queda visto
@@ -94,7 +96,7 @@ export default function SupervisorView({auth,onLogout,onChangePassword}) {
 
       <div className="p-5">
         {tab==="dashboard"&&<DashboardTab weekly={weekly} selectedDay={selectedDay} onSelectDay={setSelectedDay}
-          coverage={coverage} activeCount={activeSessions.length}/>}
+          coverage={coverage} activeCount={activeSessions.length} upcoming={upcoming}/>}
         {tab==="sesiones"&&<SessionsTab activeSessions={activeSessions} onReassign={reassignBreak} onEnd={endSession}/>}
         {tab==="asesores"&&<AdvisorsTab advisors={advisors} weekly={weekly} activeSessions={activeSessions}
           syncData={syncData} showToast={showToast}/>}

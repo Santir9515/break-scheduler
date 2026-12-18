@@ -23,6 +23,7 @@ export const breaksAPI = { assign:vi.fn() };
 export const schedulesAPI = { weeklyAll:vi.fn(), weeklyBulkByDni:vi.fn(), required:vi.fn(), requiredBulk:vi.fn() };
 export const plannedAPI = { list:vi.fn(), generate:vi.fn(), adjust:vi.fn() };
 export const alertsAPI = { list:vi.fn(), markSeen:vi.fn() };
+export const coverageAPI = { upcoming:vi.fn(()=>Promise.resolve({campaigns:[]})) };
 // Igual que el real con la API en el mismo origen: deja la ruta como está
 export const apiAsset = p => p;
 export default {};

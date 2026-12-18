@@ -357,6 +357,15 @@ const nowAR = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Ame
       ok(r.status === 200 && !r.data.alerts.some(a => a.id === ev.id), 'otro cliente no ve el aviso guardado');
       r = await call('GET', '/api/alerts', B.token);
       ok(r.status === 403, 'un asesor no puede leer los avisos');
+      // Cobertura de las próximas 2 horas (requerido 1 en todo el día): el intervalo actual viene primero
+      r = await call('GET', '/api/coverage/upcoming', ssup);
+      const ivs = r.data?.campaigns?.[0]?.intervals || [];
+      ok(r.status === 200 && ivs.length >= 4 && ivs[0].current && ivs.every(i => i.required === 1),
+        `cobertura de las próximas 2 horas (${ivs.length} intervalos)`);
+      ok(ivs.every(i => (i.projected < 1) === (i.cupos?.kind === 'deficit') && (i.projected > 1) === (i.cupos?.kind === 'exceso')),
+        'cupos según la banda: debajo del 100% déficit, encima del 110% exceso');
+      r = await call('GET', '/api/coverage/upcoming', B.token);
+      ok(r.status === 403, 'un asesor no puede ver la cobertura');
       r = await call('POST', '/api/alerts/seen', ssup);
       ok(r.status === 200 && Date.parse(r.data.seenAt) >= Date.parse(ev.timestamp), 'marcar como vistos');
       r = await call('GET', '/api/alerts', ssup);

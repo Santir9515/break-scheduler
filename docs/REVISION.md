@@ -50,6 +50,13 @@ Alcance: `break-scheduler.jsx` (frontend, 2189 líneas, versión de la PC de San
 - Asignación y reasignación que anticipan a los que todavía no entraron (hallado al emular los logueos reales del miércoles 16/12): al asignar o reasignar en vivo solo se contaba a los logueados, así que cada vez que terminaba un turno los intervalos siguientes parecían vacíos y los breaks se corrían al primer horario posible (ese día habría movido 67 breaks y dejado 10 intervalos debajo del requerido). Ahora también cuentan las jornadas de la semana tipo que todavía no empezaron, con su break planificado; el que pasó su hora de entrada sin loguearse se toma como ausente. Al reasignar, un break solo cambia si el horario nuevo es estrictamente mejor. Con los datos de ese día queda en el óptimo: solo de 22:00 a 23:30, donde ya había menos logueados que el requerido, no se llega al 100%. Detalle en `docs/ANALISIS-2026-12-16.md`; para emular otros días: `backend/scripts/emular-jornada.js`.
 
 - Pulido del plan del día (`planBreaks`, hallado al emular una semana de logueos reales): después de la pasada en orden de entrada, cada uno vuelve a elegir viendo a todos y cambia solo si mejora estrictamente, hasta que nadie cambia (máximo 10 pasadas). La pasada única no veía a los que venían después, por ejemplo alguien con un solo horario posible. En la semana, el faltante total baja de 72 a 46 personas (los breaks que se tomaron dejaron 58). Detalle en `docs/ANALISIS-SEMANA.md`.
+
+- Cupos de cobertura para el supervisor (banda del cliente: sin penalidad entre 90% y 110%, objetivo 100%):
+  - **Panel "Próximas 2 horas" en el dashboard de hoy.** Muestra el intervalo actual y los que empiezan en las 2 horas siguientes, con los asesores proyectados: los logueados con sus breaks y los que todavía no entraron. El que pasó su hora de entrada sin loguearse deja de contar.
+  - **Cupos:** debajo del 100%, cuántos asesores faltan (y cuántos para salir de la penalidad del 90%); encima del 110%, cuántos se pueden pasar a auxiliar (el mínimo para no penalizar y el máximo sin bajar del 100%).
+  - **Avisos:** el job lo recalcula cada minuto y lo manda por el socket. Lo que queda fuera de rango genera un aviso guardado, que llega como toast y queda en Alertas. Se avisa la primera vez, cuando cambia de déficit a exceso (o al revés) o cuando empeora.
+  - **Ruta:** `GET /api/coverage/upcoming`, solo para supervisores.
+  - **Corrección:** las desconexiones sugeridas redondeaban el 110% hacia arriba (con requerido 55 permitían 61, que es 110,9% y penaliza). Ahora se redondea hacia abajo.
 - CI con GitHub Actions: pruebas de backend y frontend, prueba de punta a punta e imágenes Docker en cada push.
 
 ## Pendiente (hoja de ruta)

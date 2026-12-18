@@ -82,15 +82,15 @@ export const computeCoverage = ({activeSessions,advisors,weekly,selectedDay,reqF
 // Intervalos por debajo del 100%
 export const deficitIntervals = rows => rows.filter(d=>d.compliance!=null&&d.compliance<100&&d.required>0);
 
-// Intervalos sobre el 110%: el cliente paga hasta el 110%, lo que sobra penaliza.
-// Se pueden desconectar los que excedan ceil(requerido × 1.1), sin bajar nunca del 100%.
+// Intervalos sobre el 110%: el cliente no penaliza hasta el 110%, lo que sobra penaliza.
+// safeDisc: mínimo a desconectar para quedar en el 110% o menos (110% de 55 = 60,5 → se permiten 60);
+// maxDisc: máximo sin bajar del 100%.
 export const excessIntervals = rows => rows
-  .filter(d=>d.compliance!=null&&d.compliance>110&&d.required>0)
+  .filter(d=>d.required>0&&d.active*10>d.required*11)
   .map(d=>{
-    const maxAllowed=Math.ceil(d.required*1.1);
-    return {...d,safeDisc:Math.max(0,d.active-maxAllowed),maxAllowed};
-  })
-  .filter(d=>d.safeDisc>0);
+    const maxAllowed=Math.floor(d.required*11/10);
+    return {...d,safeDisc:d.active-maxAllowed,maxDisc:d.active-d.required,maxAllowed};
+  });
 
 // Cumplimiento promedio; hoy solo cuenta los intervalos que ya empezaron
 export const averageCompliance = (rows,isViewingToday,nowM) => {

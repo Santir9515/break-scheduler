@@ -74,7 +74,7 @@ export default function CoverageTables({below100,above110,isViewingToday,suggest
         <IntervalTable title={isViewingToday?"Cupos extra sugeridos":"Intervalos con déficit"} emptyText="Sin intervalos en riesgo ✓"
           tone="text-danger" rows={below100} adjustLabel="Extras" adjust={d=>`+${d.required-d.active}`}/>
         <IntervalTable title={isViewingToday?"Desconexiones sugeridas":"Intervalos con exceso"} emptyText="Sin exceso detectado ✓"
-          tone="text-warning" rows={above110} adjustLabel="Desc." adjust={d=>`-${d.safeDisc}`}/>
+          tone="text-warning" rows={above110} adjustLabel="Desc." adjust={d=>d.safeDisc===d.maxDisc?`-${d.safeDisc}`:`-${d.safeDisc} a -${d.maxDisc}`}/>
       </div>
       {suggestions?.shifts.length>0&&<ShiftSuggestions shifts={suggestions.shifts} selectedDay={selectedDay}/>}
     </>

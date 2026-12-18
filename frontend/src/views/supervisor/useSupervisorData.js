@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { sessionsAPI, usersAPI, schedulesAPI, alertsAPI, getSocket } from "../../api";
+import { sessionsAPI, usersAPI, schedulesAPI, alertsAPI, coverageAPI, getSocket } from "../../api";
 import { mapSession } from "../../lib/sessions";
 import { mergeAlerts, clearLegacyAlerts } from "../../lib/alerts";
 
@@ -8,6 +8,7 @@ import { mergeAlerts, clearLegacyAlerts } from "../../lib/alerts";
 // onReassigned(alerta): el servidor movió breaks al cerrarse sesiones (también las vencidas, que cierra solo).
 // Los avisos los guarda el servidor: se cargan al entrar (y una vez por minuto) y se suman los que llegan en vivo.
 // alertsSeenAt: hasta cuándo los vio este supervisor.
+// upcoming: cobertura proyectada de las próximas 2 horas con los cupos (el servidor la recalcula cada minuto).
 export function useSupervisorData(onReassigned) {
   const onReassignedRef=useRef(onReassigned);
   onReassignedRef.current=onReassigned;
@@ -17,6 +18,7 @@ export function useSupervisorData(onReassigned) {
   const [weekly,setWeekly]=useState({});
   const [alerts,setAlertsState]=useState([]);
   const [alertsSeenAt,setAlertsSeenAt]=useState(undefined); // undefined = todavía no se cargó
+  const [upcoming,setUpcoming]=useState([]);
   const alertIds=useRef(new Set()); // para saber si un aviso del socket es nuevo
   // Suma avisos a los que ya hay (sin repetir)
   const addAlerts=useCallback(list=>{
@@ -47,6 +49,7 @@ export function useSupervisorData(onReassigned) {
       } catch {
         // se reintenta en el próximo ciclo completo
       }
+      try { setUpcoming((await coverageAPI.upcoming()).campaigns||[]); } catch { /* llega por el socket */ }
     }
   },[addAlerts]);
 
@@ -67,6 +70,7 @@ export function useSupervisorData(onReassigned) {
       socket.on("session:ended",onEvent);
       socket.on("break:assigned",onEvent);
       socket.on("breaks:reassigned",onReassignedEvent);
+      socket.on("coverage:upcoming",setUpcoming);
     }
     return ()=>{
       clearInterval(t);
@@ -75,6 +79,7 @@ export function useSupervisorData(onReassigned) {
         socket.off("session:ended",onEvent);
         socket.off("break:assigned",onEvent);
         socket.off("breaks:reassigned",onReassignedEvent);
+        socket.off("coverage:upcoming",setUpcoming);
       }
     };
   },[syncData,addAlerts]);
@@ -85,5 +90,5 @@ export function useSupervisorData(onReassigned) {
     try { const r=await alertsAPI.markSeen(); if (r?.seenAt) setAlertsSeenAt(r.seenAt); } catch { /* se marca la próxima vez */ }
   },[]);
 
-  return {sessions,users,required,weekly,alerts,alertsSeenAt,addAlerts,markAlertsSeen,syncData};
+  return {sessions,users,required,weekly,alerts,alertsSeenAt,upcoming,addAlerts,markAlertsSeen,syncData};
 }
