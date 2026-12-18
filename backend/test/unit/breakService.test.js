@@ -156,7 +156,7 @@ test('reassignPending: mueve el break si el horario nuevo es mejor', async () =>
 });
 
 // Cliente simulado para planDay: jornadas por día de la semana y breaks ya planificados por fecha
-const planClient = (schedules, plannedByDate = {}) => {
+const planClient = (schedules, plannedByDate = {}, required = null) => {
   const calls = [];
   let inserted = null;
   return {
@@ -171,6 +171,7 @@ const planClient = (schedules, plannedByDate = {}) => {
         return { rows: (plannedByDate[params[1]] || []).map(([uid, ps, bs]) => ({ user_id: uid, plan_start: `${ps}:00`, break_start: `${bs}:00` })) };
       }
       if (/FROM required_intervals/.test(sql)) {
+        if (required) return { rows: Object.entries(required).map(([iv, r]) => ({ iv, required: r })) };
         return { rows: Array.from({ length: 48 }, (_, i) => ({ iv: `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`, required: 1 })) };
       }
       if (/INSERT INTO breaks/.test(sql)) {
@@ -216,4 +217,14 @@ test('planDay: un nocturno del día planificado usa el requerido del día siguie
   const days = c.calls.filter(x => /weekly_schedules/.test(x.sql)).map(x => x.params[1]);
   assert.deepEqual(days, ['martes', 'lunes', 'miércoles']);
   assert.ok(c.inserted().me, 'planifica su break');
+});
+
+test('planDay: pule el plan (el que elige primero se corre si deja faltante a uno con un solo horario)', async () => {
+  // requerido 2 hasta las 11:30 y 1 después. "b" (08:00–11:30) solo puede salir a las 09:30: "a" no se queda ahí
+  const { INTERVALS } = require('../../src/lib/breakAlgo');
+  const required = Object.fromEntries(INTERVALS.filter(i => i >= '08:00' && i < '17:00').map(i => [i, i < '11:30' ? 2 : 1]));
+  const c = planClient({ martes: [['a', '08:00', '14:00'], ['b', '08:00', '11:30'], ['c', '08:00', '17:00']] }, {}, required);
+  await planDay(c, 't1', PLAN);
+  assert.equal(c.inserted().b, '09:30');
+  assert.notEqual(c.inserted().a, '09:30');
 });

@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { pickBreak } = require('./breakAlgo');
+const { pickBreak, planBreaks } = require('./breakAlgo');
 const { t2m, m2t, dayNameOf, nowMins, todayISO, lunchFor, addDays } = require('./time');
 
 // Bloqueo de PostgreSQL hasta el fin de la transacción, por clave de texto
@@ -205,13 +205,11 @@ const planDay = async (client, tenantId, dateISO) => {
     return reqCache.get(k);
   };
 
-  // En orden de entrada: los ya planificados cuentan con su break; los pendientes, trabajando
-  const others = [...neighbors, ...items];
-  for (const it of items) {
-    if (!it.lunchMins) continue;
-    it.breakStart = pickBreak(it.userId, it.start, it.end, it.lunchMins, others,
-      await reqFor(it.campaignId, dayName), await reqFor(it.campaignId, nextName));
-  }
+  // En orden de entrada (los ya planificados cuentan con su break; los pendientes, trabajando) y después
+  // pulido: cada uno vuelve a elegir viendo a todos (planBreaks)
+  const reqs = new Map();
+  for (const it of items) reqs.set(it, [await reqFor(it.campaignId, dayName), await reqFor(it.campaignId, nextName)]);
+  planBreaks(items, [...neighbors, ...items], it => reqs.get(it));
   const ready = items.filter(i => i.breakStart);
   if (ready.length) {
     await client.query(

@@ -110,4 +110,28 @@ const pickBreak = (userId, start, end, lunchMins, others, reqMap, reqMapNext = r
   return m2t(best ? best.slot : Math.ceil(earliest / 30) * 30);
 };
 
-module.exports = { INTERVALS, pickBreak, activeAt, onBreakAt, coveredIdxs };
+// Planifica los breaks de un grupo (items, que también deben estar en others) y los pule.
+// Primero una pasada en orden: cada uno elige con los anteriores ya ubicados y los siguientes trabajando.
+// Esa pasada no ve lo que eligen los que vienen después (por ejemplo, uno con un solo horario posible),
+// así que se repasa: cada uno vuelve a elegir viendo a todos y cambia solo si mejora estrictamente (keep).
+// Se repite hasta que nadie cambia o hasta maxPasses. reqOf(item) → [reqMap, reqMapNext]. Muta breakStart.
+const MAX_PLAN_PASSES = 10;
+const planBreaks = (items, others, reqOf, maxPasses = MAX_PLAN_PASSES) => {
+  for (const it of items) {
+    if (!it.lunchMins) continue;
+    it.breakStart = pickBreak(it.userId, it.start, it.end, it.lunchMins, others, ...reqOf(it));
+  }
+  for (let pass = 0; pass < maxPasses; pass++) {
+    let changed = 0;
+    for (const it of items) {
+      if (!it.breakStart) continue;
+      const [req, reqNext] = reqOf(it);
+      const nb = pickBreak(it.userId, it.start, it.end, it.lunchMins, others, req, reqNext, null, it.breakStart);
+      if (nb !== it.breakStart) { it.breakStart = nb; changed++; }
+    }
+    if (!changed) break;
+  }
+  return items;
+};
+
+module.exports = { INTERVALS, pickBreak, planBreaks, activeAt, onBreakAt, coveredIdxs };

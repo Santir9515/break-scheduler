@@ -215,3 +215,28 @@ test('pickBreak con keep: lo cambia si hay un horario mejor, o si el suyo ya no 
   // el que tenía (10:00) ya pasó: elige desde "ahora" (11:00)
   assert.equal(pickBreak('me', '08:00', '17:00', 30, [], {}, {}, t2m('11:00'), '10:00'), '11:00');
 });
+
+// ── Plan con pulido: la pasada única no ve lo que eligen los que vienen después ──
+test('planBreaks: el pulido corrige lo que una sola pasada deja con faltante', () => {
+  const { planBreaks } = require('../../src/lib/breakAlgo');
+  // requerido 2 hasta las 11:30 y 1 después. A (08–14) elige primero y va a las 09:30; B (08:00–11:30,
+  // almuerzo 15) solo puede salir a las 09:30: los dos juntos dejan 1 trabajando. El pulido mueve a A.
+  const req = Object.fromEntries(INTERVALS.filter(i => i >= '08:00' && i < '17:00').map(i => [i, i < '11:30' ? 2 : 1]));
+  const team = () => [shift('a', '08:00', '14:00', null, 30), shift('b', '08:00', '11:30', null, 15), shift('c', '08:00', '17:00', null, 45)];
+  const faltante = items => Object.entries(req).reduce((s, [k, r]) => s + Math.max(0, r - activeAt(items, null, t2m(k))), 0);
+
+  const one = team(); planBreaks(one, one, () => [req, req], 0); // una sola pasada
+  assert.deepEqual(one.map(x => x.breakStart), ['09:30', '09:30', '10:00']);
+  assert.equal(faltante(one), 1);
+  const pol = team(); planBreaks(pol, pol, () => [req, req]);
+  assert.deepEqual(pol.map(x => x.breakStart), ['11:00', '09:30', '10:00']);
+  assert.equal(faltante(pol), 0);
+});
+
+test('planBreaks: sin almuerzo no asigna y termina aunque no se estabilice', () => {
+  const { planBreaks } = require('../../src/lib/breakAlgo');
+  const items = [shift('x', '08:00', '09:00', null, 0), shift('y', '08:00', '17:00', null, 45)];
+  planBreaks(items, items, () => [{}, {}], 3);
+  assert.equal(items[0].breakStart, null);
+  assert.ok(items[1].breakStart);
+});

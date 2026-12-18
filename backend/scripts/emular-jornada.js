@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Emula una o varias jornadas reales (Excel de logueos) con el algoritmo de breaks de la app y compara:
 // lo que pasó, lo que habría hecho la app antes de anticipar a los que no entraron, lo que hace ahora y
-// el mejor reparto posible. No usa la base de datos: llama directo a pickBreak.
+// el mejor reparto posible (flujo de costo mínimo, con su cota inferior cuando no se puede probar el
+// óptimo). No usa la base de datos: llama directo a pickBreak.
 //
 // Uso (desde backend/):
 //   node scripts/emular-jornada.js [--requerido ../Requerido.xlsx] [--md informe.md] logueos1.xlsx [logueos2.xlsx ...]
@@ -14,7 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const XLSX = require(path.join(__dirname, '../../frontend/node_modules/xlsx')); // la dependencia está en el frontend
-const { pickBreak } = require('../src/lib/breakAlgo');
+const { pickBreak, planBreaks } = require('../src/lib/breakAlgo');
 const { lunchFor, t2m, m2t } = require('../src/lib/time');
 
 // ── Argumentos ──
@@ -79,17 +80,23 @@ const emulate = file => {
   out.scen.sinBreaks = evaluate(present.map(p => real(p, null)));
   out.scen.reales = evaluate(present.map(p => real(p, p.realBreak)));
 
-  // Plan de la noche anterior, como planDay: toda la nómina con su jornada, en orden de entrada
-  const plan = people.map(p => ({ userId: p.userId, start: p.start, end: p.end, lunchMins: p.lunchMins, breakStart: null }))
-    .sort((a, b) => t2m(a.start) - t2m(b.start) || a.userId.localeCompare(b.userId, undefined, { numeric: true }));
-  for (const p of plan) p.breakStart = pickBreak(p.userId, p.start, p.end, p.lunchMins, plan, reqMap);
+  // Plan de la noche anterior, como planDay: toda la nómina con su jornada, en orden de entrada.
+  // Ahora con el pulido; el de antes era una sola pasada (passes = 0).
+  const makePlan = passes => {
+    const pl = people.map(p => ({ userId: p.userId, start: p.start, end: p.end, lunchMins: p.lunchMins, breakStart: null }))
+      .sort((a, b) => t2m(a.start) - t2m(b.start) || a.userId.localeCompare(b.userId, undefined, { numeric: true }));
+    planBreaks(pl, pl, () => [reqMap, reqMap], passes);
+    return pl;
+  };
+  const plan = makePlan(undefined);
   const planOf = Object.fromEntries(plan.map(p => [p.userId, p.breakStart]));
+  const planOldOf = Object.fromEntries(makePlan(0).map(p => [p.userId, p.breakStart]));
   out.scen.plan = evaluate(present.map(p => real(p, p.as === p.sm && p.ae === p.em ? planOf[p.userId] : null)));
 
   // La app en vivo. Cada uno entra a su hora real: si coincide con su jornada confirma el plan; si no,
   // se le asigna al entrar. Cada salida reasigna los breaks pendientes de los que siguen logueados.
-  // anticipa=false: como era antes (solo cuenta logueados y mueve también en empates).
-  // anticipa=true: como ahora (cuenta a los que todavía no entraron y solo mueve si mejora).
+  // anticipa=false: como era antes (plan de una pasada; solo cuenta logueados y mueve también en empates).
+  // anticipa=true: como ahora (plan pulido; cuenta a los que todavía no entraron y solo mueve si mejora).
   const live = anticipa => {
     const ses = new Map(); // userId → sesión (mientras está logueado)
     const done = [];
@@ -103,7 +110,7 @@ const emulate = file => {
       const now = ev.t;
       if (ev.kind === 'in') {
         const confirms = ev.p.as === ev.p.sm && ev.p.ae === ev.p.em;
-        const s = asSession(ev.p, confirms ? planOf[ev.p.userId] : null);
+        const s = asSession(ev.p, confirms ? (anticipa ? planOf : planOldOf)[ev.p.userId] : null);
         ses.set(ev.p.userId, s);
         if (!s.breakStart && s.lunchMins) {
           s.breakStart = pickBreak(s.userId, s.start, s.end, s.lunchMins, others(now), reqMap, reqMap, now);
@@ -124,29 +131,77 @@ const emulate = file => {
   out.scen.appAntes = live(false);
   out.scen.appAhora = live(true);
 
-  // Mejor reparto posible (búsqueda local sobre los horarios permitidos de cada uno): minimiza el faltante
-  // total y, a igualdad, maximiza el peor porcentaje. Sirve de referencia, no es lo que hace la app.
-  const opt = present.map(p => ({ ...asSession(p, null), from: p.as, to: p.ae }));
+  // Mejor reparto posible (referencia, no es lo que hace la app): horarios permitidos de cada uno
   const slotsOf = p => {
     const lo = p.from + 90, hi = p.to - p.lunchMins - 90;
     if (lo > hi) return [Math.max(p.from + 90, Math.min(Math.round((p.from + p.to - p.lunchMins) / 2 / 30) * 30, hi))];
     const r = []; for (let x = Math.ceil(lo / 30) * 30; x <= Math.floor(hi / 30) * 30; x += 30) r.push(x); return r;
   };
-  for (const p of opt) if (p.lunchMins) p.breakStart = m2t(slotsOf(p)[0]);
-  const score = () => { const e = evaluate(opt); return [e.deficit, -e.minPct]; };
-  let cur = score(), improved = true;
-  while (improved) {
-    improved = false;
-    for (const p of opt) {
-      if (!p.lunchMins) continue;
-      for (const x of slotsOf(p)) {
-        const prev = p.breakStart; p.breakStart = m2t(x);
-        const sc = score();
-        if (sc[0] < cur[0] || (sc[0] === cur[0] && sc[1] < cur[1] - 1e-9)) { cur = sc; improved = true; } else p.breakStart = prev;
-      }
+
+  // Óptimo (flujo de costo mínimo): cada uno elige un horario; el k-ésimo break en el intervalo t
+  // cuesta 1 si deja trabajando menos que el requerido. Los almuerzos que tocan 2 intervalos se cuentan
+  // solo en el primero (relajación → cota inferior); la asignación se evalúa completa (cota superior).
+  {
+    const ps = present.map(p => ({ ...asSession(p, null), from: p.as, to: p.ae })).filter(p => p.lunchMins);
+    const presAt = t => present.filter(p => p.as <= t && t < p.ae).length;
+    const slotIdx = new Map(); const slotList = [];
+    const sid = x => { if (!slotIdx.has(x)) { slotIdx.set(x, slotList.length); slotList.push(x); } return slotIdx.get(x); };
+    ps.forEach(p => p.opts = slotsOf(p).map(sid));
+    const P = ps.length, S = slotList.length, src = 0, sink = 1 + P + S, N = sink + 1;
+    const g = Array.from({ length: N }, () => []);
+    const add = (u, v, cap, cost) => { g[u].push({ v, cap, cost, r: g[v].length }); g[v].push({ v: u, cap: 0, cost: -cost, r: g[u].length - 1 }); };
+    ps.forEach((p, i) => { add(src, 1 + i, 1, 0); p.opts.forEach(j => add(1 + i, 1 + P + j, 1, 0)); });
+    slotList.forEach((x, j) => {
+      const t = x % 1440; const iv = Math.floor(t / 30); const rq = req[iv] || 0; const pr = presAt(Math.floor(x / 30) * 30);
+      const free = rq ? Math.max(0, pr - rq) : P;
+      if (free) add(1 + P + j, sink, free, 0);
+      add(1 + P + j, sink, P, 1);
+    });
+    let cost = 0;
+    for (let f = 0; f < P; f++) { // camino más corto (Bellman-Ford con cola)
+      const dist = Array(N).fill(Infinity), prev = Array(N).fill(null), inq = Array(N).fill(false);
+      dist[src] = 0; const q = [src];
+      while (q.length) { const u = q.shift(); inq[u] = false;
+        g[u].forEach((e, k) => { if (e.cap > 0 && dist[u] + e.cost < dist[e.v]) { dist[e.v] = dist[u] + e.cost; prev[e.v] = [u, k]; if (!inq[e.v]) { inq[e.v] = true; q.push(e.v); } } }); }
+      if (dist[sink] === Infinity) break;
+      for (let v = sink; v !== src; ) { const [u, k] = prev[v]; g[u][k].cap--; g[v][g[u][k].r].cap++; v = u; }
+      cost += dist[sink];
     }
+    ps.forEach((p, i) => { const e = g[1 + i].find(e => e.v > P && e.cap === 0 && e.v < sink); p.breakStart = m2t(slotList[e.v - 1 - P]); });
+    const base = out.scen.sinBreaks.deficit;
+    const all = [...ps, ...present.filter(p => !p.lunchMins).map(p => ({ ...asSession(p, null), from: p.as, to: p.ae }))];
+    const flowBest = evaluate(all);
+    // Descenso por coordenadas exacto: los almuerzos de 2+ intervalos se fijan uno por uno en cada opción
+    // y el resto (1 intervalo) se resuelve con el flujo exacto.
+    const multi = ps.filter(p => Math.ceil((t2m(p.breakStart) % 30 + p.lunchMins) / 30) > 1 || p.lunchMins > 30);
+    const single = ps.filter(p => !multi.includes(p));
+    const solveSingles = () => {
+      const pts = T.map(t => present.filter(p => p.as <= t && t < p.ae).length - multi.filter(m => { const b = t2m(m.breakStart); return b <= t && t < b + m.lunchMins; }).length);
+      const sl = new Map(), list = []; const id = x => { if (!sl.has(x)) { sl.set(x, list.length); list.push(x); } return sl.get(x); };
+      single.forEach(p => p._o = slotsOf(p).map(id));
+      const P2 = single.length, S2 = list.length, sk = 1 + P2 + S2, N2 = sk + 1;
+      const G = Array.from({ length: N2 }, () => []);
+      const ad = (u, v, cap, cost) => { G[u].push({ v, cap, cost, r: G[v].length }); G[v].push({ v: u, cap: 0, cost: -cost, r: G[u].length - 1 }); };
+      single.forEach((p, i) => { ad(0, 1 + i, 1, 0); p._o.forEach(j => ad(1 + i, 1 + P2 + j, 1, 0)); });
+      list.forEach((x, j) => { const iv = Math.floor((x % 1440) / 30); const rq = req[iv] || 0; const fr = rq ? Math.max(0, pts[iv] - rq) : P2; if (fr) ad(1 + P2 + j, sk, fr, 0); ad(1 + P2 + j, sk, P2, 1); });
+      for (let f = 0; f < P2; f++) {
+        const d = Array(N2).fill(Infinity), pv = Array(N2).fill(null), iq = Array(N2).fill(false); d[0] = 0; const q = [0];
+        while (q.length) { const u = q.shift(); iq[u] = false; G[u].forEach((e, k) => { if (e.cap > 0 && d[u] + e.cost < d[e.v]) { d[e.v] = d[u] + e.cost; pv[e.v] = [u, k]; if (!iq[e.v]) { iq[e.v] = true; q.push(e.v); } } }); }
+        for (let v = sk; v !== 0; ) { const [u, k] = pv[v]; G[u][k].cap--; G[v][G[u][k].r].cap++; v = u; }
+      }
+      single.forEach((p, i) => { const e = G[1 + i].find(e => e.v > P2 && e.v < sk && e.cap === 0); p.breakStart = m2t(list[e.v - 1 - P2]); });
+      return evaluate(all);
+    };
+    let bestEv = solveSingles(), bestSnap = all.map(p => p.breakStart);
+    let better = true;
+    while (better) { better = false;
+      for (const m of multi) { const keepB = m.breakStart;
+        for (const x of slotsOf(m)) { m.breakStart = m2t(x); const e = solveSingles();
+          if (e.deficit < bestEv.deficit || (e.deficit === bestEv.deficit && e.minPct > bestEv.minPct + 1e-9)) { bestEv = e; bestSnap = all.map(p => p.breakStart); better = true; } }
+        all.forEach((p, i) => p.breakStart = bestSnap[i]); } }
+    const fin = flowBest.deficit <= bestEv.deficit ? flowBest : bestEv;
+    out.scen.optimo = { ...fin, lb: base + cost };
   }
-  out.scen.optimo = evaluate(opt);
   return out;
 };
 
@@ -161,7 +216,7 @@ md.push(`# Emulación de jornadas con el algoritmo de breaks`, '', `Requerido: $
 if (results.length > 1) {
   md.push('## Resumen', '', '| Día | Archivo | Presentes | Imposibles (faltaba gente aun sin breaks) | Breaks reales | App antes | App ahora | Mejor posible |', '|---|---|---|---|---|---|---|---|');
   for (const r of results) {
-    const c = k => `${r.scen[k].under.length} int. / ${r.scen[k].deficit} pers.`;
+    const c = k => `${r.scen[k].under.length} int. / ${r.scen[k].deficit} pers.${r.scen[k].lb != null && r.scen[k].lb < r.scen[k].deficit ? ` (cota ${r.scen[k].lb})` : ''}`;
     md.push(`| ${r.day} | ${r.file} | ${r.presentes}/${r.nomina} | ${c('sinBreaks')} | ${c('reales')} | ${c('appAntes')} | ${c('appAhora')} | ${c('optimo')} |`);
   }
   md.push('');
@@ -170,7 +225,7 @@ for (const r of results) {
   md.push(`## ${r.day} (${r.file})`, '', `Nómina ${r.nomina}, presentes ${r.presentes}, ausentes ${r.nomina - r.presentes}.`, '');
   md.push('| Escenario | Intervalos debajo del 100% | Faltante total (personas×intervalo) | Peor % | Breaks movidos | Sin break |', '|---|---|---|---|---|---|');
   for (const [k, v] of Object.entries(r.scen)) {
-    md.push(`| ${LABEL[k]} | ${v.under.length}${v.under.length ? ` (${v.under.join(', ')})` : ''} | ${v.deficit} | ${Math.round(v.minPct)}% | ${v.moved ?? ''} | ${v.missed ?? ''} |`);
+    md.push(`| ${LABEL[k]} | ${v.under.length}${v.under.length ? ` (${v.under.join(', ')})` : ''} | ${v.deficit}${v.lb != null && v.lb < v.deficit ? ` (no baja de ${v.lb})` : ''} | ${Math.round(v.minPct)}% | ${v.moved ?? ''} | ${v.missed ?? ''} |`);
   }
   md.push('', 'Trabajando por intervalo (entre paréntesis, en break):', '',
     '| Intervalo | Requerido | Presentes | Breaks reales | App antes | App ahora | Mejor posible |', '|---|---|---|---|---|---|---|');
